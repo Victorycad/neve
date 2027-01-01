@@ -129,8 +129,16 @@ function windPenalty(gust) {
   return level === 'stop' ? 75 + Math.min(gust - GUST_STOP, 40) / 4 : level === 'warn' ? Math.max(gust - GUST_WARN, 0) : 0;
 }
 
+// Punti massimi per sole e neve fresca, secondo cosa conta di più per chi chiede. La somma resta 90:
+// così con il vento rosso (almeno 75 punti in meno) il giudizio non supera mai "sconsigliato".
+export const PRIORITIES = {
+  balanced: { sun: 50, snow: 40 },
+  sun: { sun: 80, snow: 10 },
+  snow: { sun: 10, snow: 80 },
+};
+
 // Punteggio delle ore 9-16: sole e neve fresca alzano, vento, pioggia, nebbia e gelo abbassano.
-export function scoreDay(hours, day, { withSnow = true } = {}) {
+export function scoreDay(hours, day, { withSnow = true, priority = 'balanced' } = {}) {
   const list = hours.filter((h) => h.day === day && isSkiHour(h));
   if (list.length < 8) return null;
   const col = (name) => list.map((h) => h.v[name]);
@@ -147,7 +155,8 @@ export function scoreDay(hours, day, { withSnow = true } = {}) {
   const visibility = mean(col('visibility'));
   const feels = minOf(col('apparent_temperature')) ?? 0;
 
-  let score = Math.min(clearSun / 7, 1) * 50 + (Math.min(fresh, 30) / 30) * 40;
+  const weight = PRIORITIES[priority];
+  let score = Math.min(clearSun / 7, 1) * weight.sun + (Math.min(fresh, 30) / 30) * weight.snow;
   score -= windPenalty(gust);
   score -= Math.min(rain * 5, 30);
   if (visibility !== null && visibility < 2000) score -= 20 * (1 - visibility / 2000);
@@ -183,12 +192,12 @@ export function bestDay(hours, days, now) {
 export const today = (offset, now) => Math.floor((now + offset) / 86400);
 
 // Confronta ogni comprensorio in ogni giorno. places: [{ id, offset, hours }] con le ore della cima.
-export function rankPlaces(places, now) {
+export function rankPlaces(places, now, priority = 'balanced') {
   const all = places.flatMap(({ id, offset, hours }) => {
     const first = today(offset, now);
     return Array.from({ length: 7 }, (_, i) => first + i)
       .filter((day) => hours.some((h) => h.day === day && h.hour === LAST_START && h.t > now))
-      .map((day) => scoreDay(hours, day))
+      .map((day) => scoreDay(hours, day, { priority }))
       .filter(Boolean)
       .map((s) => ({ id, ahead: s.day - first, ...s }));
   });

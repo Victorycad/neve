@@ -116,6 +116,20 @@ test('dove e quando: ordina località e giorni insieme, a parità vince il più 
   assert.deepEqual(rankPlaces([], 0), []);
 });
 
+test('cosa conta di più: sole e neve cambiano la classifica, il vento rosso resta sconsigliato', async () => {
+  const { rankPlaces, PRIORITIES } = await import('../js/calc.js');
+  const place = (id, over) => ({ id, offset: 0, hours: mergeHours(raw(48, weather(48, over))).hours });
+  const places = [place('sole', { sunshine_duration: 3600, snowfall: 0 }), place('neve', { sunshine_duration: 0, snowfall: 1 })];
+  const first = (p) => rankPlaces(places, 12 * H, p)[0].id;
+  assert.equal(first('sun'), 'sole');
+  assert.equal(first('snow'), 'neve');
+  assert.deepEqual(rankPlaces(places, 12 * H), rankPlaces(places, 12 * H, 'balanced'));
+  for (const p of Object.keys(PRIORITIES)) {
+    const storm = rankPlaces([place('vento', { sunshine_duration: 3600, snowfall: 2, wind_gusts_10m: 60 })], 12 * H, p)[0];
+    assert.equal(verdict(storm), 'sconsigliato', p);
+  }
+});
+
 const dayOf = (over) => scoreDay(mergeHours(raw(48, weather(48, over))).hours, 1);
 
 test('vento: verde sotto 40, arancione da 40, rosso da 60, sul numero che si legge', () => {

@@ -323,6 +323,12 @@ function resortLink(x, prefix = '') {
   return el('button', { type: 'button', className: 'link', onclick: () => openDetail(r, 'top', x.day) }, `${prefix}${r.name}`);
 }
 
+const PRIORITY_TEXT = {
+  balanced: ['Equilibrato', 'Sole e neve fresca contano quasi allo stesso modo.'],
+  sun: ['Sole', 'Conta soprattutto il sole, la neve fresca quasi niente.'],
+  snow: ['Neve fresca', 'Contano soprattutto i centimetri caduti nelle 24 ore prima delle 9, il sole poco.'],
+};
+
 function openAdviser() {
   let scope = loaded().length ? 'fav' : ZONES[0].id;
   let resorts = []; let boxes = []; let run = 0;
@@ -332,6 +338,8 @@ function openAdviser() {
   const result = el('div', { 'aria-live': 'polite' });
   const checks = el('div', { className: 'checks' });
   const dateBox = el('div');
+  let priority = 'balanced';
+  const priorityBox = el('div');
   const where = el('select', { onchange: () => { scope = where.value; drawPlaces(); } },
     loaded().length > 0 && el('option', { value: 'fav' }, 'I miei preferiti'), PASSES.map((p) => el('option', { value: p.id }, p.name)), ZONES.map((z) => el('option', { value: z.id }, z.name)));
 
@@ -351,6 +359,13 @@ function openAdviser() {
       drawDates();
       if (result.hasChildNodes()) answer();
     }));
+  }
+  function drawPriority() {
+    priorityBox.replaceChildren(segment(Object.entries(PRIORITY_TEXT).map(([id, [label]]) => [id, label]), priority, (v) => {
+      priority = v;
+      drawPriority();
+      if (result.hasChildNodes()) answer();
+    }), el('p', { className: 'soft' }, `${PRIORITY_TEXT[priority][1]} Vento forte, pioggia, nebbia e gelo tolgono sempre punti.`));
   }
   function dayRanking(ranked, chosen) {
     const missing = chosen.filter((r) => !ranked.some((x) => x.id === r.id));
@@ -386,7 +401,7 @@ function openAdviser() {
       }
       if (mine !== run) return;
     }
-    const ranked = rankPlaces(chosen.map((r) => ({ id: r.id, ...forecastOf(r.id) })), nowSec()).filter((x) => wanted === null || x.ahead === wanted);
+    const ranked = rankPlaces(chosen.map((r) => ({ id: r.id, ...forecastOf(r.id) })), nowSec(), priority).filter((x) => wanted === null || x.ahead === wanted);
     if (!ranked.length) { result.replaceChildren(el('p', {}, 'Dati insufficienti: premi “Aggiorna” e riprova.')); return; }
     const top = ranked[0];
     const good = top.score >= 20;
@@ -409,10 +424,11 @@ function openAdviser() {
       el('p', { className: 'soft', style: 'margin-top:12px' }, 'Valuta meteo e neve fresca in quota, tra le 9 e le 16. Non tiene conto di piste e impianti aperti, affollamento o rischio valanghe.'));
     result.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   }
-  open($('adviser'), 'Dove e quando sciare?', el('h3', {}, 'Quando vuoi sciare?'), dateBox,
+  open($('adviser'), 'Dove e quando sciare?', el('h3', {}, 'Quando vuoi sciare?'), dateBox, el('h3', {}, 'Cosa conta di più?'), priorityBox,
     el('label', { className: 'field' }, el('b', {}, 'Dove?'), where), checks, ask, result);
   where.value = scope;
   drawDates();
+  drawPriority();
   drawPlaces();
 }
 

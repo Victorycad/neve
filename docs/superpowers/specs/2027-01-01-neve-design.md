@@ -112,3 +112,9 @@ Piste e impianti aperti, webcam, notifiche, account, valutazione del rischio val
 - I dati valgono 2 ore. "Aggiorna" non riscarica dati con meno di 10 minuti e lo scrive accanto all'ora.
 - Le ricerche per zona e la quota del paese restano salvate per 2 ore anche chiudendo la pagina; quelle scadute si cancellano all'apertura.
 - Scartato per ora: far passare il meteo da un server proprio, perché tutte le richieste userebbero lo stesso limite.
+
+## Aggiunta: "Cosa conta di più?" (approvata il 1 gennaio 2027)
+
+- In "Dove e quando sciare?" si sceglie come pesare sole e neve fresca. Punti massimi: Equilibrato 50 e 40 (predefinito), Sole 80 e 10, Neve fresca 10 e 80.
+- Vento, pioggia, nebbia e gelo tolgono gli stessi punti in tutti i casi. La somma dei pesi resta 90, così con raffiche da 60 km/h il giudizio è sempre "sconsigliato".
+- Cambiare scelta ricalcola la classifica senza scaricare altri dati. Le schede usano sempre Equilibrato.
