@@ -7,6 +7,8 @@ Aggiornato: 1 gennaio 2027. Pagina online: https://victorycad.github.io/neve/
 - Schede con meteo e neve a 7 giorni dei preferiti, da quattro gruppi di modelli; dettaglio ora per ora in basso e in alto.
 - Catalogo di 201 comprensori in 11 zone, con ricerca e preferiti a stella. Chi apre la pagina per la prima volta sceglie i suoi.
 - "Dove e quando sciare?" tra i preferiti o in una zona intera, per un giorno preciso o per la settimana.
+- Giudizio sul vento: raffiche massime tra le 9 e le 16 colorate in verde (sotto 40 km/h), arancione (40–59) e rosso (da 60), in schede, ora per ora e consigli. Con il rosso il giorno è sempre "sconsigliato". Fonti e limiti nel documento di progetto.
+- "Sconsigliato" solo per un ostacolo vero, scritto accanto; le giornate grigie ma sciabili sono "così così", con i motivi (poco sole, niente neve fresca).
 - "Guidami": parcheggi vicini alla partenza degli impianti, con indicazioni in Google Maps, Waze o Mappe di Apple (km e tempo li mostra la mappa).
 - Sincronizzazione con codice personale: programma `neve` su Cloudflare Workers e database D1 `neve` (UE), piano gratuito. Codice in `server/`, indirizzo in `js/sync.js`. Il codice personale non va mai scritto in questi file, che sono pubblici. Il tasto mostra "Sincronizzato ✓" quando il dispositivo è collegato e "Sincronizza" quando non lo è o lo scambio non riesce.
 - Neve misurata al suolo per Trentino e Alto Adige. Uso senza rete. Firma in alto a sinistra.
@@ -27,6 +29,7 @@ Aggiornato: 1 gennaio 2027. Pagina online: https://victorycad.github.io/neve/
 
 - Il catalogo non sa se un comprensorio o un impianto è aperto quest'anno.
 - Parcheggi da OpenStreetMap: tariffe e posti spesso mancano; 11 comprensori non hanno parcheggi noti e portano alla partenza più bassa degli impianti.
+- Le soglie del vento sono indicative: ogni impianto ha il suo regolamento, e contano anche direzione ed esposizione. Le fonti non dicono se parlano di vento medio o raffiche.
 - Neve al suolo assente fuori da Trentino e Alto Adige.
 - Il servizio meteo gratuito ha limiti orari e giornalieri per connessione: nelle prove ripetute usare dati simulati.
 - Un codice di sincronizzazione non si può revocare dalla pagina.

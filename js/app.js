@@ -1,4 +1,4 @@
-import { MODELS, windowTotal, reliability, summarizeDay, scoreDay, bestDay, rankPlaces, verdict, today } from './calc.js';
+import { MODELS, windowTotal, reliability, summarizeDay, scoreDay, bestDay, rankPlaces, verdict, today, windLevel } from './calc.js';
 import { AVALANCHE_DEFAULT, CATALOG, ZONES, accessOf, fromCatalog } from './resorts.js';
 import { createStore } from './store.js';
 import { createSync, parseCode, showCode } from './sync.js';
@@ -27,6 +27,10 @@ function el(tag, props = {}, ...children) {
 const nowSec = () => Math.floor(Date.now() / 1000);
 const num = (x, unit = '', digits = 0) => (x === null || x === undefined ? ND : `${x.toFixed(digits).replace(/^-(0(\.0+)?)$/, '$1').replace('.', ',')}${unit}`);
 const cm = (x) => (x === null ? ND : x > 0 && x < 0.5 ? '<1 cm' : `${Math.round(x)} cm`);
+const WIND_TEXT = { ok: 'vento ok per gli impianti', warn: 'qualche impianto può chiudere', stop: 'impianti a rischio chiusura' };
+const windMark = (level, text) => (level ? el('span', { className: `gust ${level}`, title: WIND_TEXT[level] }, text) : text);
+// Raffiche colorate: verde, arancione o rosso secondo il rischio di chiusura degli impianti.
+const gustMark = (gust, unit = ' km/h') => windMark(windLevel(gust), num(gust, unit));
 const dayDate = (day) => new Date(day * 864e5);
 const dayName = (day, style = 'short') => new Intl.DateTimeFormat('it', { weekday: style, timeZone: 'UTC' }).format(dayDate(day));
 const fullDay = (day) => new Intl.DateTimeFormat('it', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(dayDate(day));
@@ -81,6 +85,8 @@ function depthText(r) {
   return `Neve al suolo: ${d.cm} cm (${where}; ${date})`;
 }
 
+const windLegend = () => el('p', { className: 'soft legend' }, 'Impianti e raffiche: ', windMark('ok', 'sotto 40 ok'), ' · ', windMark('warn', '40–59 qualche chiusura'), ' · ', windMark('stop', 'da 60 a rischio'));
+
 function card(r) {
   const f = state.forecasts[r.id]?.top;
   if (!f) {
@@ -95,7 +101,7 @@ function card(r) {
     el('div', {}, el('h2', {}, r.name), el('p', { className: 'soft' }, `In quota: ${spot(r.top)}`)),
     t && el('div', { className: 'now' }, skyIcon(t.code), el('div', {},
       el('strong', {}, `${num(t.tmin)}° / ${num(t.tmax)}°`), ` oggi, ${sky(t.code)[1]}`,
-      el('p', { className: 'soft' }, `Percepita fino a ${num(t.feels, '°')} · vento ${num(t.wind, ' km/h')}, raffiche ${num(t.gust)}`),
+      el('p', { className: 'soft' }, `Percepita fino a ${num(t.feels, '°')} · raffiche `, gustMark(t.gust), ' tra le 9 e le 16'),
       el('p', { className: 'soft' }, `Sole ${num(t.sun, ' h')} · pioggia ${num(t.rain.median, ' mm', 1)}`))),
     el('div', { className: 'snow' },
       el('p', {}, el('b', {}, cm(s48.median)), ' di neve in 48 ore', s48.count > 1 && Math.round(s48.min) !== Math.round(s48.max) ? ` (da ${Math.round(s48.min)} a ${Math.round(s48.max)})` : ''),
@@ -107,10 +113,11 @@ function card(r) {
         el('span', {}, `${num(s?.tmax)}°`), el('span', { className: 'soft' }, `${num(s?.tmin)}°`),
         el('span', { className: 'cm' }, !s?.snow.count ? ND : s.snow.median < 0.5 ? '–' : cm(s.snow.median)),
         el('span', { title: 'pioggia' }, s?.rain.median >= 0.5 ? `${Math.round(s.rain.median)} mm` : '\u00a0'),
-        el('span', { className: 'soft', title: 'raffiche massime in km/h' }, num(s?.gust)));
+        el('span', { className: 'soft' }, gustMark(s?.gust, '')));
     })),
-    el('p', { className: 'soft legend' }, 'Per giorno: massima, minima, neve, pioggia, raffiche in km/h'),
-    best && el('p', {}, `★ Giorno migliore: ${when(best.day, best.day - days[0])}`, best.reasons.length ? ` (${best.reasons.join(', ')})` : ''),
+    el('p', { className: 'soft legend' }, 'Per giorno: massima, minima, neve, pioggia, raffiche in km/h tra le 9 e le 16'),
+    windLegend(),
+    best && el('p', {}, `${best.serious ? 'Nessun giorno adatto, il meno peggio è' : '★ Giorno migliore:'} ${when(best.day, best.day - days[0])}`, best.reasons.length ? ` (${best.reasons.join(', ')})` : ''),
     el('div', { className: 'actions' }, el('button', { type: 'button', onclick: () => openDetail(r) }, 'Ora per ora'), el('button', { type: 'button', onclick: () => openGuide(r) }, 'Guidami')));
 }
 
@@ -204,7 +211,7 @@ function openDetail(r, level = 'top', day = null) {
   day ??= days[0];
   const index = f.sunrise.findIndex((t) => Math.floor((t + f.offset) / 86400) === day);
   const row = (h) => el('tr', {}, el('td', {}, `${String(h.hour).padStart(2, '0')}:00 `, skyIcon(h.v.weather_code)),
-    ...[num(h.v.temperature_2m, '°'), num(h.v.apparent_temperature, '°'), num(h.v.snowfall, ' cm', 1), num(h.v.rain, ' mm', 1), num(h.v.wind_speed_10m), num(h.v.wind_gusts_10m),
+    ...[num(h.v.temperature_2m, '°'), num(h.v.apparent_temperature, '°'), num(h.v.snowfall, ' cm', 1), num(h.v.rain, ' mm', 1), num(h.v.wind_speed_10m), gustMark(h.v.wind_gusts_10m, ''),
       num(h.v.cloud_cover, '%'), num(h.v.relative_humidity_2m, '%'), h.v.visibility === null ? ND : num(h.v.visibility / 1000, ' km', h.v.visibility < 10000 ? 1 : 0),
       num(h.v.freezing_level_height, ' m'), num(h.v.uv_index)].map((x) => el('td', {}, x)));
   const heads = ['Ora', 'Temp.', 'Percepita', 'Neve', 'Pioggia', 'Vento km/h', 'Raffiche km/h', 'Nuvole', 'Umidità', 'Visibilità', 'Zero termico', 'UV'];
@@ -217,7 +224,8 @@ function openDetail(r, level = 'top', day = null) {
     d && el('div', { className: 'now summary' }, skyIcon(d.code), el('div', {},
       el('strong', {}, `${num(d.tmin)}° / ${num(d.tmax)}°`), ` ${sky(d.code)[1]}`,
       el('p', {}, `Neve: ${snowText(d.snow)} · affidabilità: ${reliability(d.snow) ?? ND} · pioggia ${num(d.rain.median, ' mm', 1)} · sole ${num(d.sun, ' h')}`),
-      el('p', { className: 'soft' }, `Percepita fino a ${num(d.feels, '°')} · vento ${num(d.wind, ' km/h')}, raffiche ${num(d.gust)} nell'arco delle 24 ore`))),
+      el('p', { className: 'soft' }, `Percepita fino a ${num(d.feels, '°')} · raffiche `, gustMark(d.gust), ' tra le 9 e le 16'))),
+    windLegend(),
     el('div', { className: 'scroll' }, el('table', {}, el('thead', {}, el('tr', {}, heads.map((h) => el('th', {}, h)))), el('tbody', {}, f.hours.filter((h) => h.day === day).map(row)))),
     el('h3', {}, 'Neve nelle prossime 48 ore, modello per modello'),
     el('div', { className: 'scroll' }, el('table', {}, el('tbody', {}, MODELS.map((m) => el('tr', {}, el('td', {}, m.label), el('td', {}, m.id in s48.perModel ? num(s48.perModel[m.id], ' cm', 1) : 'nessun dato per 48 ore')))))),
@@ -235,12 +243,13 @@ function openGuide(r) {
   const { note, exact, parking } = accessOf(r);
   const go = (href, label, className) => el('a', { href, target: '_blank', rel: 'noopener', className }, label);
   open($('guide'), `Come arrivare: ${r.name}`,
-    el('p', {}, exact ? 'Scegli da quale impianto vuoi salire e con quale app farti guidare al suo parcheggio.' : 'Per questo comprensorio non conosco i parcheggi: ti porto alla partenza più bassa degli impianti.'),
+    el('p', {}, exact ? (parking.length > 1 ? `Ci sono ${parking.length} parcheggi: sotto quello più comodo per te premi l’app con cui farti guidare.` : 'Il parcheggio è uno solo per tutti gli impianti qui sotto: premi l’app con cui farti guidare.') : 'Per questo comprensorio non conosco i parcheggi: ti porto alla partenza più bassa degli impianti.'),
     note && el('p', { className: 'note' }, note),
-    el('ul', { className: 'list' }, parking.map((p) => {
+    el('ul', { className: 'list' }, parking.map((p, i) => {
       const to = `${p.lat},${p.lon}`;
-      const facts = [p.name, p.size && `${p.size} posti`, p.fee === true ? 'a pagamento' : p.fee === false ? 'gratuito' : null].filter(Boolean).join(' · ');
-      return el('li', {}, el('b', {}, p.lifts.join(', ')), facts && el('p', { className: 'soft' }, facts),
+      const facts = [p.size && `${p.size} posti`, p.fee === true ? 'a pagamento' : p.fee === false ? 'gratuito' : null].filter(Boolean).join(' · ');
+      return el('li', {}, el('b', {}, exact ? `Parcheggio${parking.length > 1 ? ` ${i + 1}` : ''}${p.name ? `: ${p.name}` : ''}` : 'Partenza degli impianti'),
+        facts && el('p', { className: 'soft' }, facts), exact && el('p', { className: 'soft' }, `Da qui partono: ${p.lifts.join(', ')}`),
         el('div', { className: 'seg' }, go(`https://www.google.com/maps/dir/?api=1&destination=${to}&travelmode=driving`, 'Google Maps', 'go primary'), go(`https://waze.com/ul?ll=${to}&navigate=yes`, 'Waze', 'go'), go(`https://maps.apple.com/?daddr=${to}&dirflg=d`, 'Mappe di Apple', 'go')));
     })),
     el('p', { className: 'soft', style: 'margin-top:12px' }, 'Nella mappa vedi chilometri, tempo e traffico da dove ti trovi. Parcheggi e tariffe vengono da OpenStreetMap: controlla sul posto, e verifica che l’impianto sia aperto.'));
@@ -255,7 +264,8 @@ function removeResort(r) {
   render();
 }
 
-const reasonsOf = (x) => (x.reasons.length ? x.reasons.join(', ') : 'condizioni nella media') + (x.ahead >= 3 ? ' (tendenza)' : '');
+// Motivi del giudizio, con il vento colorato. Restituisce pezzi da passare a el().
+const reasonsOf = (x) => [...(x.reasons.length ? x.reasons.flatMap((r, i) => [i ? ', ' : '', /^(raffiche|poco vento)/.test(r) ? windMark(windLevel(x.gust), r) : r]) : ['condizioni nella media']), x.ahead >= 3 ? ' (tendenza)' : ''];
 
 // Nome cliccabile: apre la scheda sul giorno indicato, sopra i consigli. Chiudendola si torna lì.
 function resortLink(x, prefix = '') {
@@ -298,9 +308,9 @@ function openAdviser() {
       el('h3', {}, `Classifica per ${when(ranked[0].day, ranked[0].ahead)}`),
       el('ol', { className: 'list' }, ranked.map((x, i) => {
         const d = summarizeDay(forecastOf(x.id).hours, x.day);
-        return el('li', {}, resortLink(x, `${i + 1}. `), `: ${verdict(x.score)}`,
+        return el('li', {}, resortLink(x, `${i + 1}. `), `: ${verdict(x)}`,
           el('p', { className: 'soft' }, reasonsOf(x)),
-          el('p', { className: 'soft' }, `${num(d.tmin)}° / ${num(d.tmax)}° · sole ${num(d.sun, ' h')} · neve ${cm(d.snow.median)} · raffiche ${num(x.gust, ' km/h')} tra le 9 e le 16`));
+          el('p', { className: 'soft' }, `${num(d.tmin)}° / ${num(d.tmax)}° · sole ${num(d.sun, ' h')} · neve ${cm(d.snow.median)} · raffiche `, gustMark(x.gust), ' tra le 9 e le 16'));
       })),
       missing.length > 0 && el('p', { className: 'soft' }, `Senza dati per questo giorno: ${missing.map((r) => r.name).join(', ')}.`),
     ].filter(Boolean);
@@ -329,22 +339,22 @@ function openAdviser() {
     const ranked = rankPlaces(chosen.map((r) => ({ id: r.id, ...forecastOf(r.id) })), nowSec()).filter((x) => wanted === null || x.ahead === wanted);
     if (!ranked.length) { result.replaceChildren(el('p', {}, 'Dati insufficienti: premi “Aggiorna” e riprova.')); return; }
     const top = ranked[0];
-    const good = verdict(top.score) !== 'sconsigliato';
+    const good = top.score >= 20;
     const places = [...new Set(ranked.map((x) => x.id))];
     const days = [...new Set(ranked.map((x) => x.day))].sort((a, b) => a - b);
     result.replaceChildren(
       el('div', { className: 'winner' }, good ? 'La scelta migliore' : wanted === null ? 'Nessun giorno davvero buono. Il meno peggio è' : 'Giornata poco adatta ovunque. Il meno peggio è',
-        el('strong', {}, resortLink(top), `, ${when(top.day, top.ahead)}`), `Giudizio: ${verdict(top.score)}, ${reasonsOf(top)}.`),
+        el('strong', {}, resortLink(top), `, ${when(top.day, top.ahead)}`), `Giudizio: ${verdict(top)}, `, reasonsOf(top), '.'),
       ...(wanted !== null ? dayRanking(ranked, chosen) : [el('h3', {}, 'I giorni consigliati per comprensorio'),
         el('ul', { className: 'list' }, places.map((id) => {
           const own = ranked.filter((x) => x.id === id);
           const fine = own.filter((x) => x.score >= 40).slice(0, 3);
-          return el('li', {}, resortLink(own[0]), (fine.length ? fine : own.slice(0, 1)).map((x) => el('p', { className: 'soft' }, `${when(x.day, x.ahead)}: ${verdict(x.score)}, ${reasonsOf(x)}`)));
+          return el('li', {}, resortLink(own[0]), (fine.length ? fine : own.slice(0, 1)).map((x) => el('p', { className: 'soft' }, `${when(x.day, x.ahead)}: ${verdict(x)}, `, reasonsOf(x))));
         })),
         el('h3', {}, 'Il posto migliore giorno per giorno'),
         el('ul', { className: 'list' }, days.map((d) => {
           const x = ranked.find((y) => y.day === d);
-          return el('li', {}, el('b', {}, when(d, x.ahead)), el('p', {}, resortLink(x)), el('p', { className: 'soft' }, `${verdict(x.score)}, ${reasonsOf(x)}`));
+          return el('li', {}, el('b', {}, when(d, x.ahead)), el('p', {}, resortLink(x)), el('p', { className: 'soft' }, `${verdict(x)}, `, reasonsOf(x)));
         }))]),
       el('p', { className: 'soft', style: 'margin-top:12px' }, 'Valuta meteo e neve fresca in quota, tra le 9 e le 16. Non tiene conto di piste e impianti aperti, affollamento o rischio valanghe.'));
     result.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });

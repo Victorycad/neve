@@ -28,6 +28,8 @@ button { cursor: pointer; } button:hover { border-color: var(--accent); } button
 .days > div { padding: 6px 0; border-radius: 8px; } .days .sky { font-size: 1.25rem; display: block; } .days .best { background: var(--best); }
 .days span { display: block; } .date { display: block; font-size: 1rem; }
 .cm { color: var(--snow); font-weight: 600; }
+.gust { font-weight: 700; } .gust.ok { color: light-dark(#176b35, #74d394); } .gust.warn { color: light-dark(#a14a00, #ffae5c); } .gust.stop { color: light-dark(#b3152a, #ff8f8f); }
+.days .gust { display: inline; }
 .legend { font-size: .78rem; text-align: center; margin-top: -6px; }
 .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: auto; }
 .go { display: inline-flex; align-items: center; min-height: 44px; padding: 9px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: inherit; text-decoration: none; }

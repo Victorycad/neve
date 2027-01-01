@@ -105,16 +105,33 @@ export function summarizeDay(hours, day) {
     tmax: maxOf(col('temperature_2m')),
     feels: minOf(col('apparent_temperature')),
     wind: maxOf(col('wind_speed_10m')),
-    gust: maxOf(col('wind_gusts_10m')),
+    gust: maxOf(list.filter(isSkiHour).map((h) => h.v.wind_gusts_10m)), // solo ore di sci: di notte non conta
     sun: sun.length ? sum(sun) / 3600 : null,
     rain: totalOf(list, 24, 'rain'),
     snow: totalOf(list, 24, 'snowfall'),
   };
 }
 
+const isSkiHour = (h) => h.hour >= 9 && h.hour <= 16;
+
+// Raffiche in km/h. Da circa 40 scatta di solito il preavviso vento sugli impianti, a 60 l'allarme (fonti in docs/superpowers/specs).
+// Si giudica il numero arrotondato, lo stesso che si legge nella pagina.
+const GUST_WARN = 40;
+const GUST_STOP = 60;
+export function windLevel(gust) {
+  if (!known(gust)) return null;
+  const g = Math.round(gust);
+  return g >= GUST_STOP ? 'stop' : g >= GUST_WARN ? 'warn' : 'ok';
+}
+// Il rosso toglie 75 punti su 90: un giorno con gli impianti a rischio non può risultare consigliato.
+function windPenalty(gust) {
+  const level = windLevel(gust);
+  return level === 'stop' ? 75 + Math.min(gust - GUST_STOP, 40) / 4 : level === 'warn' ? Math.max(gust - GUST_WARN, 0) : 0;
+}
+
 // Punteggio delle ore 9-16: sole e neve fresca alzano, vento, pioggia, nebbia e gelo abbassano.
 export function scoreDay(hours, day, { withSnow = true } = {}) {
-  const list = hours.filter((h) => h.day === day && h.hour >= 9 && h.hour <= 16);
+  const list = hours.filter((h) => h.day === day && isSkiHour(h));
   if (list.length < 8) return null;
   const col = (name) => list.map((h) => h.v[name]);
   if (!values(col('temperature_2m')).length) return null;
@@ -122,14 +139,16 @@ export function scoreDay(hours, day, { withSnow = true } = {}) {
   // Il modello conta come sole anche quello che filtra dalle nuvole: con cielo coperto vale metà.
   const clearSun = sum(list.map((h) => (h.v.sunshine_duration ?? 0) * (h.v.cloud_cover >= 80 ? 0.5 : 1))) / 3600;
   const start = list[0].t;
-  const fresh = withSnow ? windowTotal(hours, start - 86400, start, 'snowfall').median ?? 0 : 0;
-  const gust = maxOf(col('wind_gusts_10m')) ?? 0;
+  const snow = withSnow ? windowTotal(hours, start - 86400, start, 'snowfall').median : null;
+  const fresh = snow ?? 0;
+  const gust = maxOf(col('wind_gusts_10m'));
+  const level = windLevel(gust);
   const rain = sum(values(col('rain')));
   const visibility = mean(col('visibility'));
   const feels = minOf(col('apparent_temperature')) ?? 0;
 
   let score = Math.min(clearSun / 7, 1) * 50 + (Math.min(fresh, 30) / 30) * 40;
-  score -= Math.min(Math.max(gust - 50, 0), 40);
+  score -= windPenalty(gust);
   score -= Math.min(rain * 5, 30);
   if (visibility !== null && visibility < 2000) score -= 20 * (1 - visibility / 2000);
   score -= Math.min(Math.max(-20 - feels, 0) * 2, 20);
@@ -138,13 +157,19 @@ export function scoreDay(hours, day, { withSnow = true } = {}) {
   if (clearSun >= 5) reasons.push('tanto sole');
   else if (sunHours >= 3 && clearSun < sunHours * 0.75) reasons.push('sole velato');
   else if (sunHours >= 3) reasons.push('un po’ di sole');
+  else if (values(col('sunshine_duration')).length) reasons.push('poco sole');
   if (fresh >= 5) reasons.push(`${Math.round(fresh)} cm freschi`);
-  if (gust > 50) reasons.push(`raffiche a ${Math.round(gust)} km/h`);
-  else if (gust <= 30) reasons.push('poco vento');
+  else if (snow !== null && snow < 1 && score < 40) reasons.push('niente neve fresca');
+  if (level) {
+    const risk = { ok: '', warn: ' (qualche impianto può chiudere)', stop: ' (impianti a rischio chiusura)' }[level];
+    reasons.push(gust <= 30 ? 'poco vento' : `raffiche a ${Math.round(gust)} km/h${risk}`);
+  }
   if (rain >= 1) reasons.push('pioggia');
   if (visibility !== null && visibility < 2000) reasons.push('visibilità scarsa');
   if (feels < -20) reasons.push(`percepiti ${Math.round(feels)}°`);
-  return { day, score, reasons, gust: maxOf(col('wind_gusts_10m')) };
+  // "Sconsigliato" si dice solo per un ostacolo vero, che compare sempre tra i motivi.
+  const serious = level === 'stop' || rain >= 5 || (visibility !== null && visibility < 1000) || feels < -25;
+  return { day, score, reasons, gust, serious };
 }
 
 export function bestDay(hours, days, now) {
@@ -170,6 +195,6 @@ export function rankPlaces(places, now) {
   return all.sort((a, b) => b.score - a.score || a.ahead - b.ahead);
 }
 
-export function verdict(score) {
-  return score >= 60 ? 'ottimo' : score >= 40 ? 'buono' : score >= 20 ? 'discreto' : 'sconsigliato';
+export function verdict({ score, serious }) {
+  return score >= 60 ? 'ottimo' : score >= 40 ? 'buono' : score >= 20 ? 'discreto' : serious ? 'sconsigliato' : 'così così';
 }

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { median, mergeHours, windowTotal, reliability, summarizeDay, scoreDay, bestDay } from '../js/calc.js';
+import { median, mergeHours, windowTotal, reliability, summarizeDay, scoreDay, bestDay, windLevel, verdict } from '../js/calc.js';
 
 const H = 3600;
 // Crea una risposta finta di Open-Meteo: series = { variabile_modello: valori }
@@ -77,7 +77,7 @@ test('punteggio: raffiche, freddo e pioggia abbassano, neve fresca alza', () => 
   assert.ok(s({ rain: 2 }) < base);
   assert.ok(s({ visibility: 300 }) < base);
   assert.ok(s({ snowfall: 1 }) > base);
-  assert.equal(s({ wind_gusts_10m: 50, apparent_temperature: -20 }), base);
+  assert.equal(s({ wind_gusts_10m: 39, apparent_temperature: -20 }), base);
 });
 
 test('sole con cielo coperto: vale meno e si chiama velato', () => {
@@ -102,7 +102,7 @@ test('giorno migliore: esclude oggi da metà mattina in poi', () => {
 });
 
 test('dove e quando: ordina località e giorni insieme, a parità vince il più vicino', async () => {
-  const { rankPlaces, verdict } = await import('../js/calc.js');
+  const { rankPlaces } = await import('../js/calc.js');
   const place = (id, over) => ({ id, offset: 0, hours: mergeHours(raw(48, weather(48, over))).hours });
   const ranked = rankPlaces([
     place('vento', { wind_gusts_10m: 95 }),
@@ -111,7 +111,48 @@ test('dove e quando: ordina località e giorni insieme, a parità vince il più 
   ], 8 * H);
   assert.deepEqual([ranked[0].id, ranked[0].ahead], ['sole', 0]);
   assert.equal(ranked.length, 6);
-  assert.equal(ranked.at(-1).id, 'nuvolo');
-  assert.equal(verdict(ranked[0].score), 'buono');
+  assert.equal(ranked.at(-1).id, 'vento');
+  assert.equal(verdict(ranked[0]), 'buono');
   assert.deepEqual(rankPlaces([], 0), []);
+});
+
+const dayOf = (over) => scoreDay(mergeHours(raw(48, weather(48, over))).hours, 1);
+
+test('vento: verde sotto 40, arancione da 40, rosso da 60, sul numero che si legge', () => {
+  assert.deepEqual([0, 39.4, 39.5, 59.4, 59.5, 110].map(windLevel), ['ok', 'ok', 'warn', 'warn', 'stop', 'stop']);
+  assert.equal(windLevel(null), null);
+});
+
+test('vento rosso: sempre sconsigliato, anche con sole e tanta neve fresca', () => {
+  const s = dayOf({ wind_gusts_10m: 60, snowfall: 2 });
+  assert.equal(verdict(s), 'sconsigliato');
+  assert.ok(s.reasons.some((r) => r.includes('60 km/h')));
+});
+
+test('giornata grigia ma sciabile: non è sconsigliata e dice perché', () => {
+  const s = dayOf({ cloud_cover: 100, sunshine_duration: 2000, wind_gusts_10m: 47 });
+  assert.ok(s.score < 20);
+  assert.equal(verdict(s), 'così così');
+  assert.ok(s.reasons.includes('niente neve fresca'));
+  assert.ok(s.reasons.some((r) => r.includes('47 km/h')));
+  assert.ok(dayOf({ sunshine_duration: 0 }).reasons.includes('poco sole'));
+});
+
+test('sconsigliato ha sempre un motivo serio scritto accanto', () => {
+  for (const [over, why] of [[{ rain: 1 }, 'pioggia'], [{ visibility: 300 }, 'visibilità scarsa'], [{ apparent_temperature: -30 }, 'percepiti -30°']]) {
+    const s = dayOf({ sunshine_duration: 0, ...over });
+    assert.equal(verdict(s), 'sconsigliato');
+    assert.ok(s.reasons.includes(why));
+  }
+});
+
+test('raffiche mancanti: nessun colore e nessun "poco vento"', () => {
+  const s = dayOf({ wind_gusts_10m: null });
+  assert.equal(s.gust, null);
+  assert.ok(!s.reasons.includes('poco vento'));
+});
+
+test('le raffiche del giorno riguardano le ore di sci', () => {
+  const gusts = Array.from({ length: 24 }, (_, i) => (i < 9 ? 90 : 20));
+  assert.equal(summarizeDay(mergeHours(raw(24, weather(24, { wind_gusts_10m: gusts }))).hours, 0).gust, 20);
 });
