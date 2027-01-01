@@ -234,13 +234,13 @@ function openGuide(r) {
   const { note, exact, parking } = accessOf(r);
   const go = (href, label, className) => el('a', { href, target: '_blank', rel: 'noopener', className }, label);
   open($('guide'), `Come arrivare: ${r.name}`,
-    el('p', {}, exact ? 'Scegli da quale impianto vuoi salire: ti porto al suo parcheggio.' : 'Per questo comprensorio non conosco i parcheggi: ti porto alla partenza più bassa degli impianti.'),
+    el('p', {}, exact ? 'Scegli da quale impianto vuoi salire e con quale app farti guidare al suo parcheggio.' : 'Per questo comprensorio non conosco i parcheggi: ti porto alla partenza più bassa degli impianti.'),
     note && el('p', { className: 'note' }, note),
     el('ul', { className: 'list' }, parking.map((p) => {
       const to = `${p.lat},${p.lon}`;
       const facts = [p.name, p.size && `${p.size} posti`, p.fee === true ? 'a pagamento' : p.fee === false ? 'gratuito' : null].filter(Boolean).join(' · ');
       return el('li', {}, el('b', {}, p.lifts.join(', ')), facts && el('p', { className: 'soft' }, facts),
-        el('div', { className: 'seg' }, go(`https://www.google.com/maps/dir/?api=1&destination=${to}&travelmode=driving`, 'Guidami', 'go primary'), go(`https://maps.apple.com/?daddr=${to}&dirflg=d`, 'Con Mappe di Apple', 'go')));
+        el('div', { className: 'seg' }, go(`https://www.google.com/maps/dir/?api=1&destination=${to}&travelmode=driving`, 'Google Maps', 'go primary'), go(`https://waze.com/ul?ll=${to}&navigate=yes`, 'Waze', 'go'), go(`https://maps.apple.com/?daddr=${to}&dirflg=d`, 'Mappe di Apple', 'go')));
     })),
     el('p', { className: 'soft', style: 'margin-top:12px' }, 'Nella mappa vedi chilometri, tempo e traffico da dove ti trovi. Parcheggi e tariffe vengono da OpenStreetMap: controlla sul posto, e verifica che l’impianto sia aperto.'));
 }
