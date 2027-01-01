@@ -75,7 +75,7 @@ Regole:
 - Preferiti salvati nel browser e, se l'utente collega i dispositivi, sincronizzati con un codice personale (aggiunta del 1 gennaio 2027). Per ogni comprensorio vince la modifica più recente. Nel database c'è solo l'impronta del codice. Chi riceve solo l'indirizzo parte dalla lista di base e ha una lista propria.
 - Testi in italiano, leggibile su telefono, tema chiaro e scuro.
 - Icona per la schermata Home del telefono.
-- Aggiornamento all'apertura e con un pulsante. Ora dell'ultimo aggiornamento sempre visibile.
+- Aggiornamento all'apertura (se i dati hanno più di 2 ore) e con un pulsante (se hanno più di 10 minuti). Ora dell'ultimo aggiornamento sempre visibile.
 - Senza rete si mostrano gli ultimi dati salvati, con la loro ora. Se un modello non risponde, la pagina funziona con gli altri e lo segnala.
 
 ## Fuori dal progetto
@@ -103,3 +103,12 @@ Piste e impianti aperti, webcam, notifiche, account, valutazione del rischio val
 - Si filtra nel catalogo, anche insieme alla ricerca, e in "Dove e quando sciare?". Il filtro non segue le zone: comprende anche Gitschberg Jochtal e Val Casies, che sono in "Alto Adige".
 - Convenzionati: Brentonico, Passo Brocon e gli 8 comprensori Skirama (Campiglio, Pinzolo, Folgarida-Marilleva, Pejo, Tonale, Paganella, Bondone, Folgaria-Lavarone).
 - Fonti: pagine prezzi di dolomitisuperski.com per il 2026/27 (lette tramite motore di ricerca), [Skirama](https://www.skirama.it/en/info-where-we-are), mappe Dolomiti Superski 2025/26 e siti turistici locali per i comprensori piccoli.
+
+## Aggiunta: meno richieste al servizio meteo (approvata il 1 gennaio 2027)
+
+- Open-Meteo gratuito ammette 600 chiamate al minuto, 5.000 all'ora e 10.000 al giorno. Una richiesta pesa in base a luoghi, variabili e modelli: circa 9 chiamate per ogni quota di un comprensorio (stima dalla formula pubblicata, non misurata).
+- La pagina chiede i dati dal dispositivo di chi la usa: le richieste di persone diverse si sommano solo se condividono la connessione.
+- Le schede scaricano solo la cima. La quota del paese si scarica aprendo "In basso", quindi senza rete può mancare.
+- I dati valgono 2 ore. "Aggiorna" non riscarica dati con meno di 10 minuti e lo scrive accanto all'ora.
+- Le ricerche per zona e la quota del paese restano salvate per 2 ore anche chiudendo la pagina; quelle scadute si cancellano all'apertura.
+- Scartato per ora: far passare il meteo da un server proprio, perché tutte le richieste userebbero lo stesso limite.

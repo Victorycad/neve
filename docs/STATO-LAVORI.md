@@ -12,6 +12,7 @@ Aggiornato: 1 gennaio 2027. Pagina online: https://victorycad.github.io/neve/
 - Skipass Dolomiti Superski: etichetta su schede, catalogo e dettaglio (31 comprensori inclusi, 11 convenzionati con 5 giornate per chi ha lo stagionale). Filtro nel catalogo e voci "Dolomiti Superski" e "Convenzionati Superski" in "Dove?". Elenchi in `js/resorts.js` (`PASSES`).
 - "Guidami": parcheggi vicini alla partenza degli impianti, con indicazioni in Google Maps, Waze o Mappe di Apple (km e tempo li mostra la mappa).
 - Sincronizzazione con codice personale: programma `neve` su Cloudflare Workers e database D1 `neve` (UE), piano gratuito. Codice in `server/`, indirizzo in `js/sync.js`. Il codice personale non va mai scritto in questi file, che sono pubblici. Il tasto mostra "Sincronizzato ✓" quando il dispositivo è collegato e "Sincronizza" quando non lo è o lo scambio non riesce.
+- Meno richieste al servizio meteo: le schede scaricano solo la cima (il paese quando si apre "In basso"), i dati valgono 2 ore, "Aggiorna" non riscarica dati con meno di 10 minuti, le ricerche per zona restano salvate. Tempi in `js/data.js` (`FRESH`, `JUST_LOADED`).
 - Neve misurata al suolo per Trentino e Alto Adige. Uso senza rete. Firma in alto a sinistra.
 - Test automatici (`node --test`) e prove in Chrome a misura di Mac e telefono.
 - Cartella del progetto spostata dalla Scrivania al disco esterno T9, volume `Progetti`: `/Volumes/Progetti/Claude/Neve`. Per lavorarci il disco deve essere collegato.
@@ -33,6 +34,7 @@ Aggiornato: 1 gennaio 2027. Pagina online: https://victorycad.github.io/neve/
 - Parcheggi da OpenStreetMap: tariffe e posti spesso mancano; 11 comprensori non hanno parcheggi noti e portano alla partenza più bassa degli impianti.
 - Le soglie del vento sono indicative: ogni impianto ha il suo regolamento, e contano anche direzione ed esposizione. Le fonti non dicono se parlano di vento medio o raffiche.
 - Neve al suolo assente fuori da Trentino e Alto Adige.
-- Il servizio meteo gratuito ha limiti orari e giornalieri per connessione: nelle prove ripetute usare dati simulati.
+- Il servizio meteo gratuito ha limiti al minuto, all'ora e al giorno per connessione (600, 5.000, 10.000). Un comprensorio pesa circa 9 (stima): cercare in più zone grandi nello stesso minuto può ancora superarli. Nelle prove ripetute usare dati simulati.
+- Senza rete, "In basso" si vede solo se è stato aperto nelle ultime 2 ore.
 - Un codice di sincronizzazione non si può revocare dalla pagina.
 - Il programma su Cloudflare non si aggiorna da GitHub: dopo una modifica a `server/worker.js` va ripubblicato.

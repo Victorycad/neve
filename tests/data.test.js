@@ -1,6 +1,6 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseTrentino, parseBolzano, addSuffix, loadForecasts, missingModels } from '../js/data.js';
+import { parseTrentino, parseBolzano, addSuffix, loadForecasts, missingModels, isRecentData, FRESH, JUST_LOADED } from '../js/data.js';
 import { createStore } from '../js/store.js';
 import { BASE_RESORTS, CATALOG, PASSES, ZONES, accessOf, passOf } from '../js/resorts.js';
 
@@ -116,6 +116,22 @@ test('limite di richieste: non insiste', async () => {
   globalThis.fetch = async () => { calls += 1; return { ok: false, status: 429 }; };
   await assert.rejects(loadForecasts([BASE_RESORTS[0]]));
   assert.equal(calls, 1);
+});
+
+test('senza altre indicazioni scarica solo la cima', async () => {
+  const asked = [];
+  globalThis.fetch = async (url) => { asked.push(new URL(url).searchParams.get('elevation')); return { ok: true, json: async () => [answer('_ecmwf_ifs')] }; };
+  const f = await loadForecasts([BASE_RESORTS[0]]);
+  assert.deepEqual(asked, [String(BASE_RESORTS[0].top.alt)]);
+  assert.deepEqual(Object.keys(f.lusia), ['top']);
+});
+
+test('età dei dati: recenti, vecchi, assenti o con orologio spostato', () => {
+  assert.equal(isRecentData(1000, 1000 + FRESH, FRESH), true);
+  assert.equal(isRecentData(1000, 1001 + FRESH, FRESH), false);
+  assert.equal(isRecentData(null, 1000, FRESH), false);
+  assert.equal(isRecentData(5000, 1000, FRESH), false);
+  assert.ok(JUST_LOADED < FRESH);
 });
 
 test('addSuffix non duplica il nome del modello', () => {

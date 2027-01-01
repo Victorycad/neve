@@ -8,6 +8,11 @@ const BOLZANO = 'https://geoservices.buergernetz.bz.it/services/meteo/v1/sensors
 const KEYS = [...MODELS.flatMap((m) => m.keys), FALLBACK];
 const MAX_AGE_DAYS = 7;
 
+// Il servizio gratuito ha un limite di richieste: dati recenti non si riscaricano. Età in secondi.
+export const FRESH = 2 * 3600; // le previsioni cambiano poche volte al giorno
+export const JUST_LOADED = 10 * 60; // sotto questa età non riscarica nemmeno il tasto "Aggiorna"
+export const isRecentData = (time, now, maxAge) => Boolean(time) && now >= time && now - time <= maxAge;
+
 async function get(url, as = 'json') {
   const res = await fetch(url, { signal: AbortSignal.timeout(25000), cache: 'no-store' });
   if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status}`), { status: res.status });
@@ -51,8 +56,8 @@ function prepare(raw) {
   return { ...mergeHours(raw), sunrise: pick('sunrise'), sunset: pick('sunset') };
 }
 
-// Restituisce { idComprensorio: { base, top } }, o solo i livelli chiesti.
-export async function loadForecasts(resorts, levels = ['base', 'top']) {
+// Restituisce { idComprensorio: { top } }, o i livelli chiesti ('base', 'top').
+export async function loadForecasts(resorts, levels = ['top']) {
   const out = {};
   const groups = [];
   const size = Math.floor(20 / levels.length);

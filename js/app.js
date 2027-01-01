@@ -2,19 +2,20 @@ import { MODELS, windowTotal, reliability, summarizeDay, scoreDay, bestDay, rank
 import { AVALANCHE_DEFAULT, CATALOG, PASSES, ZONES, accessOf, fromCatalog, passOf } from './resorts.js';
 import { createStore } from './store.js';
 import { createSync, parseCode, showCode } from './sync.js';
-import { loadForecasts, loadSnowDepth, missingModels, searchPlaces } from './data.js';
+import { FRESH, JUST_LOADED, isRecentData, loadForecasts, loadSnowDepth, missingModels, searchPlaces } from './data.js';
 
 const $ = (id) => document.getElementById(id);
 const store = createStore(localStorage);
 const sync = createSync(localStorage, store);
 const CACHE = 'neve-dati';
 const CACHE_KEY = new URL('dati-salvati.json', location.href).href;
-const FRESH = 30 * 60; // secondi: sotto questa età non si riscarica all'apertura
+const EXTRA_KEY = new URL('dati-extra/', location.href).href;
 const ND = 'n.d.';
 let state = { time: null, forecasts: {}, depth: {} };
 let problem = '';
 let syncProblem = '';
 let loading = null;
+let pressedEarly = false; // "Aggiorna" premuto con dati appena scaricati
 
 // Crea elementi con testo sicuro (mai HTML da fonti esterne).
 function el(tag, props = {}, ...children) {
@@ -51,13 +52,42 @@ function sky(code) {
 }
 const skyIcon = (code) => el('span', { className: 'sky', role: 'img', 'aria-label': sky(code)[1], title: sky(code)[1] }, sky(code)[0]);
 
-// Previsioni di comprensori non preferiti, chieste per zona: restano solo in memoria.
+// Previsioni fuori dalle schede (altre zone, quota del paese), chieste solo quando servono.
+// Ognuna è salvata a parte, così riaprendo la pagina non si riscarica.
 const extra = {};
-const isFresh = (x) => x && nowSec() - x.time <= FRESH;
-const forecastOf = (id, level = 'top') => state.forecasts[id]?.[level] ?? (isFresh(extra[id]) ? extra[id][level] : undefined);
-async function loadExtra(resorts, levels) {
-  const got = await loadForecasts(resorts, levels);
-  for (const [id, f] of Object.entries(got)) extra[id] = { ...(isFresh(extra[id]) ? extra[id] : { time: nowSec() }), ...f };
+const isFresh = (time) => isRecentData(time, nowSec(), FRESH);
+const extraId = (id, level) => `${id}/${level}`;
+const extraUrl = (key) => EXTRA_KEY + key;
+const extraOf = (key) => (isFresh(extra[key]?.time) ? extra[key].forecast : undefined);
+const forecastOf = (id, level = 'top') => state.forecasts[id]?.[level] ?? extraOf(extraId(id, level));
+async function readExtra(key) {
+  try {
+    const saved = await (await (await caches.open(CACHE)).match(extraUrl(key)))?.json();
+    if (isFresh(saved?.time)) extra[key] = saved;
+  } catch { /* si riscarica */ }
+}
+async function writeExtra(key) {
+  try { await (await caches.open(CACHE)).put(extraUrl(key), new Response(JSON.stringify(extra[key]), { headers: { 'X-Time': String(extra[key].time) } })); } catch { /* senza salvataggio la pagina funziona comunque */ }
+}
+async function dropOldExtra() {
+  try {
+    const cache = await caches.open(CACHE);
+    for (const req of await cache.keys()) {
+      if (req.url.startsWith(EXTRA_KEY) && !isFresh(Number((await cache.match(req))?.headers.get('X-Time')))) await cache.delete(req);
+    }
+  } catch { /* pulizia rimandata alla prossima apertura */ }
+}
+async function loadExtra(resorts, level) {
+  await Promise.all(resorts.map((r) => readExtra(extraId(r.id, level))));
+  const needed = resorts.filter((r) => !forecastOf(r.id, level));
+  if (!needed.length) return;
+  const got = await loadForecasts(needed, [level]);
+  const keys = Object.entries(got).map(([id, f]) => {
+    const key = extraId(id, level);
+    extra[key] = { time: nowSec(), forecast: f[level] };
+    return key;
+  });
+  await Promise.all(keys.map(writeExtra));
 }
 const weatherError = (e) => (e.status === 429 ? 'Troppe richieste al servizio meteo: riprova più tardi.' : 'Non riesco a scaricare le previsioni: controlla la connessione.');
 
@@ -137,7 +167,7 @@ function render() {
   $('cards').replaceChildren(...(list.length ? list.map(card) : [el('article', { className: 'card' }, el('h2', {}, 'Scegli i tuoi comprensori'), el('p', {}, 'Qui vedrai meteo e neve dei tuoi preferiti.'), el('button', { type: 'button', className: 'primary', onclick: openCatalog }, 'Apri il catalogo'))]));
   $('refresh').disabled = Boolean(loading);
   $('updated').textContent = loading ? 'Carico le previsioni…' : state.time
-    && loaded().length ? `Aggiornato ${new Intl.DateTimeFormat('it', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(state.time * 1000)}` : list.length ? 'Nessun dato' : '';
+    && loaded().length ? `Aggiornato ${new Intl.DateTimeFormat('it', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(state.time * 1000)}${pressedEarly && isRecentData(state.time, nowSec(), JUST_LOADED) ? ' · dati già aggiornati, riprova tra qualche minuto' : ''}` : list.length ? 'Nessun dato' : '';
   $('sync').textContent = sync.code() && !syncProblem ? 'Sincronizzato ✓' : 'Sincronizza';
   const notes = [problem, syncProblem];
   if (!loading && state.time) {
@@ -161,7 +191,8 @@ async function writeCache() {
 // Scarica tutto oppure, se i dati sono recenti, solo i comprensori che mancano.
 async function refresh({ onlyMissing = false } = {}) {
   if (loading) return loading;
-  const partial = onlyMissing && state.time && nowSec() - state.time <= FRESH;
+  const partial = onlyMissing && isFresh(state.time);
+  pressedEarly = false;
   const wanted = store.list().filter((r) => !partial || !state.forecasts[r.id]);
   if (!wanted.length) { render(); return null; }
   loading = (async () => {
@@ -179,6 +210,14 @@ async function refresh({ onlyMissing = false } = {}) {
   await loading;
   loading = null;
   render();
+}
+
+// Tasto "Aggiorna": con dati appena scaricati prende solo ciò che manca e lo dice.
+async function refreshByHand() {
+  const early = isRecentData(state.time, nowSec(), JUST_LOADED);
+  const complete = loaded().length === store.list().length;
+  await refresh({ onlyMissing: early });
+  if (early && complete) { pressedEarly = true; render(); }
 }
 
 // Scambia i preferiti con gli altri dispositivi; se arriva un comprensorio nuovo, ne scarica le previsioni.
@@ -210,7 +249,11 @@ function openDetail(r, level = 'top', day = null) {
   const f = forecastOf(r.id, level);
   if (!f) {
     open($('detail'), r.name, el('p', { role: 'status' }, 'Carico le previsioni…'));
-    loadExtra([r], [level]).then(() => { if ($('detail').open) openDetail(r, level, day); }, (error) => { console.error(error); open($('detail'), r.name, el('p', { role: 'alert' }, weatherError(error))); });
+    loadExtra([r], level).then(() => { if ($('detail').open) openDetail(r, level, day); }, (error) => {
+      console.error(error);
+      open($('detail'), r.name, el('p', { role: 'alert' }, weatherError(error)),
+        level === 'base' && forecastOf(r.id) && el('button', { type: 'button', style: 'margin-top:12px', onclick: () => openDetail(r, 'top', day) }, 'Torna ai dati in alto'));
+    });
     return;
   }
   const days = daysOf(f);
@@ -336,7 +379,7 @@ function openAdviser() {
     const needed = chosen.filter((r) => !forecastOf(r.id));
     if (needed.length) {
       result.replaceChildren(el('p', {}, `Scarico le previsioni di ${needed.length} ${needed.length === 1 ? 'comprensorio' : 'comprensori'}…`));
-      try { await loadExtra(needed, ['top']); } catch (error) {
+      try { await loadExtra(needed, 'top'); } catch (error) {
         console.error(error);
         if (mine === run) result.replaceChildren(el('p', { role: 'alert' }, weatherError(error)));
         return;
@@ -513,7 +556,7 @@ async function joinFromLink() {
 }
 
 $('sync').onclick = () => openSync();
-$('refresh').onclick = async () => { await Promise.all([refresh(), syncNow()]); };
+$('refresh').onclick = async () => { await Promise.all([refreshByHand(), syncNow()]); };
 $('advise').onclick = openAdviser;
 $('add').onclick = openCatalog;
 $('sort').value = localStorage.getItem('neve.ordine') ?? 'snow';
@@ -521,7 +564,7 @@ if (!$('sort').value) $('sort').value = 'snow';
 $('sort').onchange = () => { localStorage.setItem('neve.ordine', $('sort').value); render(); };
 for (const d of document.querySelectorAll('dialog')) d.addEventListener('click', (e) => { if (e.target === d) d.close(); });
 
-const isStale = () => !state.time || nowSec() - state.time > FRESH || loaded().length < store.list().length;
+const isStale = () => !isFresh(state.time) || loaded().length < store.list().length;
 document.addEventListener('visibilitychange', () => { if (document.hidden) return; syncNow(); if (isStale()) refresh({ onlyMissing: true }); });
 window.addEventListener('hashchange', async () => { await joinFromLink(); syncNow(); });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(console.error);
@@ -530,5 +573,6 @@ const saved = await readCache();
 if (saved?.forecasts) state = saved;
 store.migrate(Boolean(saved || sync.code() || ['neve.preferiti', 'neve.ordine'].some((k) => localStorage.getItem(k) !== null)));
 render();
+dropOldExtra();
 await joinFromLink();
 await Promise.all([syncNow(), isStale() ? refresh({ onlyMissing: true }) : null]);
