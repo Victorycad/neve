@@ -26,7 +26,8 @@ button { cursor: pointer; } button:hover { border-color: var(--accent); } button
 .snow { border-top: 1px solid var(--line); padding-top: 10px; } .snow b { color: var(--snow); font-size: 1.5rem; }
 .days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; text-align: center; font-size: .78rem; }
 .days > div { padding: 6px 0; border-radius: 8px; } .days .sky { font-size: 1.25rem; display: block; } .days .best { background: var(--best); }
-.days span { display: block; } .cm { color: var(--snow); font-weight: 600; }
+.days span { display: block; } .date { display: block; font-size: 1rem; }
+.cm { color: var(--snow); font-weight: 600; }
 .legend { font-size: .78rem; text-align: center; margin-top: -6px; }
 .card button { margin-top: auto; }
 dialog { width: min(860px, calc(100vw - 20px)); max-height: calc(100dvh - 20px); overflow: auto; border: 1px solid var(--line); border-radius: 18px; background: var(--bg); color: var(--ink); padding: 18px; }

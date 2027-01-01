@@ -89,7 +89,7 @@ function card(r) {
       depthText(r) && el('p', { className: 'soft' }, depthText(r))),
     el('div', { className: 'days' }, days.map((d) => {
       const s = summarizeDay(f.hours, d);
-      return el('div', { className: d === best?.day ? 'best' : '' }, el('span', {}, dayName(d)), skyIcon(s?.code),
+      return el('div', { className: d === best?.day ? 'best' : '' }, el('span', { title: fullDay(d) }, dayName(d), el('b', { className: 'date' }, dayDate(d).getUTCDate())), skyIcon(s?.code),
         el('span', {}, `${num(s?.tmax)}°`), el('span', { className: 'soft' }, `${num(s?.tmin)}°`),
         el('span', { className: 'cm' }, !s?.snow.count ? ND : s.snow.median < 0.5 ? '–' : cm(s.snow.median)),
         el('span', { title: 'pioggia' }, s?.rain.median >= 0.5 ? `${Math.round(s.rain.median)} mm` : '\u00a0'),
@@ -177,7 +177,7 @@ function openDetail(r, level = 'top', day = null) {
   const d = summarizeDay(f.hours, day);
   open($('detail'), r.name,
     segment([['base', `Paese: ${r.base.name}, ${r.base.alt} m`], ['top', `Cima: ${r.top.name}, ${r.top.alt} m`]], level, (v) => openDetail(r, v, day)),
-    segment(days.map((d, i) => [d, i === 0 ? 'oggi' : `${dayName(d)} ${dayDate(d).getUTCDate()}`]), day, (v) => openDetail(r, level, v)),
+    segment(days.map((d, i) => [d, `${i === 0 ? 'oggi' : dayName(d, 'long')} ${dayDate(d).getUTCDate()}`]), day, (v) => openDetail(r, level, v)),
     el('p', { className: 'soft' }, `${fullDay(day)} · alba ${clock(f.sunrise[index], f.offset)} · tramonto ${clock(f.sunset[index], f.offset)}`),
     d && el('div', { className: 'now summary' }, skyIcon(d.code), el('div', {},
       el('strong', {}, `${num(d.tmin)}° / ${num(d.tmax)}°`), ` ${sky(d.code)[1]}`,
@@ -221,7 +221,7 @@ function openAdviser() {
   let wanted = null; // null = qualsiasi giorno, altrimenti quanti giorni da oggi
   const dateBox = el('div');
   function drawDates() {
-    const label = (ahead, day) => `${ahead === 0 ? 'oggi' : ahead === 1 ? 'domani' : dayName(day)} ${dayDate(day).getUTCDate()}`;
+    const label = (ahead, day) => `${ahead === 0 ? 'oggi' : ahead === 1 ? 'domani' : dayName(day, 'long')} ${dayDate(day).getUTCDate()}`;
     dateBox.replaceChildren(segment([[null, 'Qualsiasi giorno'], ...dates.map(([ahead, day]) => [ahead, label(ahead, day)])], wanted, (v) => {
       wanted = v;
       drawDates();
