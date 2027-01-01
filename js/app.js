@@ -1,4 +1,4 @@
-import { MODELS, windowTotal, reliability, summarizeDay, scoreDay, bestDay, rankPlaces, verdict, today, windLevel } from './calc.js';
+import { MODELS, atLeast, windowTotal, reliability, summarizeDay, scoreDay, bestDay, rankPlaces, verdict, today, windLevel } from './calc.js';
 import { AVALANCHE_DEFAULT, CATALOG, PASSES, ZONES, accessOf, fromCatalog, passOf } from './resorts.js';
 import { createStore } from './store.js';
 import { createSync, parseCode, showCode } from './sync.js';
@@ -92,10 +92,13 @@ async function loadExtra(resorts, level) {
 }
 const weatherError = (e) => (e.status === 429 ? 'Troppe richieste al servizio meteo: riprova più tardi.' : 'Non riesco a scaricare le previsioni: controlla la connessione.');
 
+// Ora dei dati più vecchi tra le schede: l'archivio comune può averli scaricati prima di questo dispositivo.
+const dataTime = () => Math.min(state.time, ...loaded().map((r) => state.forecasts[r.id].top?.time ?? state.time));
 const loaded = () => store.list().filter((r) => state.forecasts[r.id]);
 function daysOf(f) { const first = today(f.offset, nowSec()); return Array.from({ length: 7 }, (_, i) => first + i); }
 const spot = (p) => `${p.name}, ${p.alt} m`;
 const snowIn = (f, hours) => windowTotal(f.hours, nowSec(), nowSec() + hours * 3600, 'snowfall');
+const snow72 = (f) => atLeast(snowIn(f, 72), snowIn(f, 48));
 function weatherScore(f) {
   const s = daysOf(f).slice(0, 3).map((d) => scoreDay(f.hours, d, { withSnow: false })?.score).filter(Number.isFinite);
   return s.length ? s.reduce((a, b) => a + b) / s.length : -Infinity;
@@ -151,7 +154,7 @@ function card(r) {
       el('p', { className: 'soft' }, `Sole ${num(t.sun, ' h')} · pioggia ${num(t.rain.median, ' mm', 1)}`))),
     el('div', { className: 'snow' },
       el('p', {}, el('b', {}, cm(s48.median)), ' di neve in 48 ore', s48.count > 1 && Math.round(s48.min) !== Math.round(s48.max) ? ` (da ${Math.round(s48.min)} a ${Math.round(s48.max)})` : ''),
-      el('p', { className: 'soft' }, `In 3 giorni: ${snowText(snowIn(f, 72))} · affidabilità neve: ${reliability(s48) ?? ND}`),
+      el('p', { className: 'soft' }, `In 3 giorni: ${snowText(snow72(f))} · affidabilità neve: ${reliability(s48) ?? ND}`),
       depthText(r) && el('p', { className: 'soft' }, depthText(r))),
     el('div', { className: 'days' }, days.map((d) => {
       const s = summarizeDay(f.hours, d);
@@ -170,14 +173,14 @@ function card(r) {
 function render() {
   const list = store.list();
   const value = {
-    snow: (r) => -(state.forecasts[r.id] ? snowIn(state.forecasts[r.id].top, 72).median ?? -1 : -2),
+    snow: (r) => -(state.forecasts[r.id] ? snow72(state.forecasts[r.id].top).median ?? -1 : -2),
     weather: (r) => -(state.forecasts[r.id] ? weatherScore(state.forecasts[r.id].top) : -Infinity),
   }[$('sort').value];
   list.sort((a, b) => (value ? (value(a) - value(b)) || 0 : 0) || a.name.localeCompare(b.name, 'it'));
   $('cards').replaceChildren(...(list.length ? list.map(card) : [el('article', { className: 'card' }, el('h2', {}, 'Scegli i tuoi comprensori'), el('p', {}, 'Qui vedrai meteo e neve dei tuoi preferiti.'), el('button', { type: 'button', className: 'primary', onclick: openCatalog }, 'Apri il catalogo'))]));
   $('refresh').disabled = Boolean(loading);
   $('updated').textContent = loading ? 'Carico le previsioni…' : state.time
-    && loaded().length ? `Aggiornato ${new Intl.DateTimeFormat('it', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(state.time * 1000)}${pressedEarly && isRecentData(state.time, nowSec(), JUST_LOADED) ? ' · dati già aggiornati, riprova tra qualche minuto' : ''}` : list.length ? 'Nessun dato' : '';
+    && loaded().length ? `Aggiornato ${new Intl.DateTimeFormat('it', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(dataTime() * 1000)}${pressedEarly && isRecentData(state.time, nowSec(), JUST_LOADED) ? ' · sono già i dati più recenti' : ''}` : list.length ? 'Nessun dato' : '';
   $('sync').textContent = sync.code() && !syncProblem ? 'Sincronizzato ✓' : 'Sincronizza';
   const notes = [problem, syncProblem];
   if (!loading && state.time) {
@@ -204,7 +207,7 @@ async function refresh({ onlyMissing = false } = {}) {
   const partial = onlyMissing && isFresh(state.time);
   pressedEarly = false;
   const wanted = store.list().filter((r) => !partial || !state.forecasts[r.id]);
-  if (!wanted.length) { render(); return null; }
+  if (!wanted.length) { problem = ''; render(); return null; }
   loading = (async () => {
     render();
     try {
@@ -227,8 +230,9 @@ async function refresh({ onlyMissing = false } = {}) {
 async function refreshByHand() {
   const early = isRecentData(state.time, nowSec(), JUST_LOADED);
   const complete = loaded().length === store.list().length;
+  const before = dataTime();
   await refresh({ onlyMissing: early });
-  if (early && complete) { pressedEarly = true; render(); }
+  if (!problem && complete && (early || dataTime() === before)) { pressedEarly = true; render(); }
 }
 
 // Scambia i preferiti con gli altri dispositivi; se arriva un comprensorio nuovo, ne scarica le previsioni.
@@ -256,12 +260,15 @@ function segment(options, current, pick) {
   return el('div', { className: 'seg' }, options.map(([v, label]) => el('button', { type: 'button', 'aria-pressed': String(v === current), onclick: () => pick(v) }, label)));
 }
 
+let detailRun = 0; // cambia a ogni apertura o chiusura: una risposta lenta non deve sostituire un'altra scheda
 function openDetail(r, level = 'top', day = null) {
+  const mine = ++detailRun;
   const f = forecastOf(r.id, level);
   if (!f) {
     open($('detail'), r.name, el('p', { role: 'status' }, 'Carico le previsioni…'));
-    loadExtra([r], level).then(() => { if ($('detail').open) openDetail(r, level, day); }, (error) => {
+    loadExtra([r], level).then(() => { if (mine === detailRun) openDetail(r, level, day); }, (error) => {
       console.error(error);
+      if (mine !== detailRun) return;
       open($('detail'), r.name, el('p', { role: 'alert' }, weatherError(error)),
         level === 'base' && forecastOf(r.id) && el('button', { type: 'button', style: 'margin-top:12px', onclick: () => openDetail(r, 'top', day) }, 'Torna ai dati in alto'));
     });
@@ -466,6 +473,7 @@ async function favoritesChanged() {
 
 const plain = (x) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[’']/g, ' ').toLowerCase();
 
+let drawStars = () => {}; // ridisegna le stelle del catalogo dopo una modifica fatta dalla scheda
 function openCatalog() {
   let touched = false;
   const body = el('div');
@@ -483,12 +491,16 @@ function openCatalog() {
     } });
     const paint = () => { const on = store.has(r.id); star.textContent = on ? '★' : '☆'; star.setAttribute('aria-pressed', on); star.setAttribute('aria-label', `${r.name}: preferito`); };
     paint();
+    stars.push(paint);
     return el('li', { className: 'pick' }, star, el('div', {}, resortLink({ id: r.id, day: null }), el('p', { className: 'soft' }, `${r.base.alt}–${r.top.alt} m${r.km ? ` · ${r.km} km di piste` : ''}`), passMark(r)));
   }
   let updaters = [];
+  let stars = [];
+  drawStars = () => { for (const f of [...stars, ...updaters]) f(); };
   function draw() {
     const q = plain(search.value.trim());
     updaters = [];
+    stars = [];
     if (q || pass) {
       const found = CATALOG.filter((r) => (!pass || passOf(r.id)?.id === pass) && plain(`${r.name} ${r.base.name} ${r.top.name}`).includes(q));
       body.replaceChildren(...[pass && el('p', { className: 'soft' }, `${found.length} ${found.length === 1 ? 'comprensorio' : 'comprensori'}. ${PASSES.find((p) => p.id === pass).about}`),
@@ -512,7 +524,7 @@ function openCatalog() {
   open(dialog, 'Catalogo dei comprensori', el('p', { className: 'soft' }, 'Tocca la stella per aggiungere o togliere un preferito, il nome per vedere le previsioni. Il catalogo non dice se gli impianti sono aperti.'),
     el('label', { className: 'field' }, 'Cerca', search), filter, body,
     el('p', { style: 'margin-top:16px' }, el('button', { type: 'button', onclick: openAdder }, 'Non lo trovi? Aggiungilo a mano')));
-  dialog.onclose = () => { dialog.onclose = null; render(); if (touched) favoritesChanged(); };
+  dialog.onclose = () => { dialog.onclose = null; drawStars = () => {}; render(); if (touched) favoritesChanged(); };
   drawFilter();
   draw();
 }
@@ -603,9 +615,14 @@ $('add').onclick = openCatalog;
 $('sort').value = localStorage.getItem('neve.ordine') ?? 'snow';
 if (!$('sort').value) $('sort').value = 'snow';
 $('sort').onchange = () => { localStorage.setItem('neve.ordine', $('sort').value); render(); };
-for (const d of document.querySelectorAll('dialog')) d.addEventListener('click', (e) => { if (e.target === d) d.close(); });
+for (const d of document.querySelectorAll('dialog')) d.addEventListener('click', (e) => { 
+  if (e.target !== d) return;
+  const box = d.getBoundingClientRect(); // il bordo interno fa parte della finestra: si chiude solo toccando fuori
+  if (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom) d.close();
+});
+$('detail').addEventListener('close', () => { detailRun += 1; drawStars(); });
 
-const isStale = () => !isFresh(state.time) || loaded().length < store.list().length;
+const isStale = () => Boolean(problem) || !isFresh(state.time) || loaded().length < store.list().length;
 document.addEventListener('visibilitychange', () => { if (document.hidden) return; syncNow(); if (isStale()) refresh({ onlyMissing: true }); });
 window.addEventListener('hashchange', async () => { await joinFromLink(); syncNow(); });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(console.error);

@@ -106,12 +106,12 @@ Piste e impianti aperti, webcam, notifiche, account, valutazione del rischio val
 
 ## Aggiunta: meno richieste al servizio meteo (approvata il 1 gennaio 2027)
 
-- Open-Meteo gratuito ammette 600 chiamate al minuto, 5.000 all'ora e 10.000 al giorno. Una richiesta pesa in base a luoghi, variabili e modelli: circa 9 chiamate per ogni quota di un comprensorio (stima dalla formula pubblicata, non misurata).
+- Open-Meteo gratuito ammette 600 chiamate al minuto, 5.000 all'ora e 10.000 al giorno. Una richiesta pesa in base a luoghi, variabili e modelli: circa 9 chiamate per ogni quota di un comprensorio (misurato con l'intestazione `X-RateLimit-Cost`).
 - La pagina chiede i dati dal dispositivo di chi la usa: le richieste di persone diverse si sommano solo se condividono la connessione.
 - Le schede scaricano solo la cima. La quota del paese si scarica aprendo "In basso", quindi senza rete può mancare.
 - I dati valgono 2 ore. "Aggiorna" non riscarica dati con meno di 10 minuti e lo scrive accanto all'ora.
 - Le ricerche per zona e la quota del paese restano salvate per 2 ore anche chiudendo la pagina; quelle scadute si cancellano all'apertura.
-- Scartato per ora: far passare il meteo da un server proprio, perché tutte le richieste userebbero lo stesso limite.
+- Il server proprio, scartato in un primo momento, è stato poi adottato con un archivio comune: vedi "Archivio meteo comune".
 
 ## Aggiunta: "Cosa conta di più?" (approvata il 1 gennaio 2027)
 
@@ -125,3 +125,13 @@ Piste e impianti aperti, webcam, notifiche, account, valutazione del rischio val
 - Chi non ha una misura resta fuori dalla classifica ed è elencato a parte: nessun dato non vuol dire zero neve.
 - La misura è quella attuale, uguale per tutti i giorni. Accanto si leggono stazione, quota e data, perché quote diverse non sono del tutto confrontabili.
 - Le misure arrivano da Meteotrentino e Provincia di Bolzano, quindi non pesano sul limite di Open-Meteo.
+
+## Aggiunta: archivio meteo comune (1 gennaio 2027)
+
+- Problema: "Troppe richieste" anche a chi apriva la pagina per la prima volta. Il limite di Open-Meteo è per indirizzo IP e non dipende dalla pagina (verificato). Ipotesi più probabile, non verificata sui telefoni: reti mobili e Relay privato di iCloud fanno uscire molte persone dallo stesso indirizzo.
+- La pagina chiede ogni punto a `GET /meteo?punto=lat,lon,quota` del programma `neve` su Cloudflare. Il server lo scarica una volta e lo dà a tutti per 3 ore (tabella `weather` in D1). I [termini di Open-Meteo](https://open-meteo.com/en/terms) dicono che con Cloudflare Workers il limite è per utente Cloudflare.
+- Se Open-Meteo rifiuta, il server dà l'ultima copia fino a 24 ore. "Aggiornato" mostra l'ora vera dei dati.
+- Se il server non risponde o rifiuta, la pagina chiede direttamente a Open-Meteo come prima.
+- Il limite giornaliero (10.000, 9 per punto) basta per circa 1.100 scaricamenti di un punto al giorno.
+- Open-Meteo rifiuta anche troppe richieste nello stesso istante ("Too many concurrent requests"): la pagina chiede 6 punti alla volta e il server riprova fino a 3 volte.
+- Il server accetta solo punti in Europa e dintorni e 300 richieste al minuto per connessione.

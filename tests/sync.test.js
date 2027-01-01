@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import worker from '../server/worker.js';
 import { createStore, mergeEntries } from '../js/store.js';
 import { createSync, parseCode, showCode } from '../js/sync.js';
-import { BASE_RESORTS } from '../js/resorts.js';
+import { BASE_RESORTS, CATALOG } from '../js/resorts.js';
 
 // D1 finto sopra un vero SQLite, così l'SQL viene provato davvero.
 function fakeD1() {
@@ -48,6 +48,15 @@ test('aggiungo sul telefono, lo ritrovo sul Mac; tolgo sul Mac, sparisce dal tel
   assert.equal(mac.store.list().length, BASE_RESORTS.length);
 });
 
+test('si sincronizza anche chi ha scelto tutto il catalogo', async () => {
+  const a = device();
+  for (const r of CATALOG) a.store.add(r);
+  a.store.add(livigno);
+  await a.sync.create();
+  const b = device(); await b.sync.join(a.sync.code());
+  assert.equal(b.store.list().length, CATALOG.length + 1);
+});
+
 test('modifiche diverse fatte insieme si uniscono', async () => {
   const a = device(); const b = device();
   await a.sync.create(); await b.sync.join(a.sync.code());
@@ -75,7 +84,7 @@ test('il server rifiuta voci non valide, troppo grandi, troppo frequenti', async
   const send = (body, code = d.sync.code()) => fetch('https://x.test/sync', { method: 'POST', headers: { Authorization: `Bearer ${code}` }, body });
   assert.equal((await send('no')).status, 400);
   assert.equal((await send(JSON.stringify({ entries: { a: { t: 1, s: 'added', r: { name: 'x' } } } }))).status, 400);
-  assert.equal((await send('x'.repeat(70000))).status, 413);
+  assert.equal((await send('x'.repeat(270000))).status, 413);
   assert.equal((await send('{}', 'corto')).status, 401);
   allowed = false;
   assert.equal((await send('{"entries":{}}')).status, 429);

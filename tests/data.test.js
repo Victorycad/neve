@@ -106,7 +106,7 @@ test('se un modello è guasto, gli altri funzionano e il guasto è segnalato', a
     if (models.includes('icon_d2')) return { ok: false, status: 400 };
     return { ok: true, json: async () => [answer(''), answer('')] };
   };
-  const f = await loadForecasts([BASE_RESORTS[0]]);
+  const f = await loadForecasts([BASE_RESORTS[0]], ['top'], null);
   assert.equal(f.lusia.top.hours[0].v.temperature_2m, 1);
   assert.deepEqual(missingModels(f, [BASE_RESORTS[0]]), ['DWD ICON-D2']);
 });
@@ -114,14 +114,14 @@ test('se un modello è guasto, gli altri funzionano e il guasto è segnalato', a
 test('limite di richieste: non insiste', async () => {
   let calls = 0;
   globalThis.fetch = async () => { calls += 1; return { ok: false, status: 429 }; };
-  await assert.rejects(loadForecasts([BASE_RESORTS[0]]));
+  await assert.rejects(loadForecasts([BASE_RESORTS[0]], ['top'], null));
   assert.equal(calls, 1);
 });
 
-test('senza altre indicazioni scarica solo la cima', async () => {
+test('scarica solo la cima', async () => {
   const asked = [];
   globalThis.fetch = async (url) => { asked.push(new URL(url).searchParams.get('elevation')); return { ok: true, json: async () => [answer('_ecmwf_ifs')] }; };
-  const f = await loadForecasts([BASE_RESORTS[0]]);
+  const f = await loadForecasts([BASE_RESORTS[0]], ['top'], null);
   assert.deepEqual(asked, [String(BASE_RESORTS[0].top.alt)]);
   assert.deepEqual(Object.keys(f.lusia), ['top']);
 });

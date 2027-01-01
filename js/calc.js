@@ -69,6 +69,12 @@ export function windowTotal(hours, from, to, name) {
   return totalOf(slice, Math.floor((to - from) / 3600), name);
 }
 
+// I modelli a corto raggio non arrivano a 72 ore: il totale più lungo non può risultare minore di quello più breve.
+export function atLeast(longer, shorter) {
+  if (!longer.count || !shorter.count || longer.median >= shorter.median) return longer;
+  return { ...longer, median: shorter.median, max: Math.max(longer.max, shorter.median) };
+}
+
 export function reliability({ median: mid, min, max, count }) {
   if (!count) return null;
   if (count === 1) return 'tendenza';
@@ -78,12 +84,19 @@ export function reliability({ median: mid, min, max, count }) {
   return 'bassa';
 }
 
+// Ore di sole tra le 9 e le 16. Il modello conta anche quello che filtra dalle nuvole: con cielo coperto vale metà.
+const clearSunOf = (list) => sum(list.filter(isSkiHour).map((h) => (h.v.sunshine_duration ?? 0) * (h.v.cloud_cover >= 80 ? 0.5 : 1))) / 3600;
+const SUNNY = 5; // da qui si dice "tanto sole"
+
 // Simbolo della giornata: precipitazioni se durano almeno 3 ore, altrimenti nebbia o nuvolosità.
+// A lungo termine il modello spalma poche gocce su molte ore: in una giornata di sole non contano.
 function dayCode(list) {
   const codes = values(list.map((h) => h.v.weather_code));
   if (!codes.length) return null;
   const wet = codes.filter((c) => c >= 51);
-  if (wet.length >= 3) {
+  const amount = (name) => sum(values(list.map((h) => h.v[name])));
+  const traces = clearSunOf(list) >= SUNNY && amount('snowfall') < 3 && amount('rain') < 3;
+  if (wet.length >= 3 && !traces) {
     const count = (c) => wet.filter((x) => x === c).length;
     return wet.reduce((a, b) => (count(b) > count(a) || (count(b) === count(a) && b > a) ? b : a));
   }
@@ -146,8 +159,7 @@ export function scoreDay(hours, day, { withSnow = true, priority = 'balanced', d
   const col = (name) => list.map((h) => h.v[name]);
   if (!values(col('temperature_2m')).length) return null;
   const sunHours = sum(values(col('sunshine_duration'))) / 3600;
-  // Il modello conta come sole anche quello che filtra dalle nuvole: con cielo coperto vale metà.
-  const clearSun = sum(list.map((h) => (h.v.sunshine_duration ?? 0) * (h.v.cloud_cover >= 80 ? 0.5 : 1))) / 3600;
+  const clearSun = clearSunOf(list);
   const start = list[0].t;
   const snow = withSnow ? windowTotal(hours, start - 86400, start, 'snowfall').median : null;
   const fresh = snow ?? 0;
@@ -166,7 +178,7 @@ export function scoreDay(hours, day, { withSnow = true, priority = 'balanced', d
   score -= Math.min(Math.max(-20 - feels, 0) * 2, 20);
 
   const reasons = weight.ground ? [`${depth} cm a terra`] : [];
-  if (clearSun >= 5) reasons.push('tanto sole');
+  if (clearSun >= SUNNY) reasons.push('tanto sole');
   else if (sunHours >= 3 && clearSun < sunHours * 0.75) reasons.push('sole velato');
   else if (sunHours >= 3) reasons.push('un po’ di sole');
   else if (values(col('sunshine_duration')).length) reasons.push('poco sole');

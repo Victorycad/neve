@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { median, mergeHours, windowTotal, reliability, summarizeDay, scoreDay, bestDay, windLevel, verdict } from '../js/calc.js';
+import * as calc from '../js/calc.js';
+
+const MODEL_LIST = calc.MODELS;
 
 const H = 3600;
 // Crea una risposta finta di Open-Meteo: series = { variabile_modello: valori }
@@ -179,4 +182,21 @@ test('raffiche mancanti: nessun colore e nessun "poco vento"', () => {
 test('le raffiche del giorno riguardano le ore di sci', () => {
   const gusts = Array.from({ length: 24 }, (_, i) => (i < 9 ? 90 : 20));
   assert.equal(summarizeDay(mergeHours(raw(24, weather(24, { wind_gusts_10m: gusts }))).hours, 0).gust, 20);
+});
+
+const flakes = (v) => Array.from({ length: 24 }, (_, hour) => ({ t: hour * 3600, day: 0, hour, v: { weather_code: 71, sunshine_duration: 0, cloud_cover: 40, snowfall: 0.07, rain: 0, ...v(hour) }, models: Object.fromEntries(MODEL_LIST.map((m) => [m.id, { snowfall: v(hour).snowfall ?? 0.07, rain: 0 }])) }));
+const sunny = (hour) => ({ sunshine_duration: hour >= 9 && hour <= 16 ? 3600 : 0 });
+
+test('simbolo: due fiocchi in una giornata di sole non fanno una giornata di neve', () => {
+  assert.ok(calc.summarizeDay(flakes(sunny), 0).code <= 2);
+  assert.equal(calc.summarizeDay(flakes(() => ({})), 0).code, 71); // senza sole resta neve
+  assert.equal(calc.summarizeDay(flakes((h) => ({ ...sunny(h), snowfall: 0.5 })), 0).code, 71); // neve vera
+});
+
+test('la neve in 3 giorni non è mai meno di quella in 48 ore', () => {
+  const short = { median: 2, min: 1, max: 2.1, count: 3, perModel: {} };
+  const long = { median: 1.5, min: 1, max: 1.9, count: 2, perModel: {} };
+  assert.deepEqual(calc.atLeast(long, short), { ...long, median: 2, max: 2 });
+  assert.equal(calc.atLeast({ ...long, median: 5, max: 6 }, short).median, 5);
+  assert.equal(calc.atLeast({ median: null, min: null, max: null, count: 0, perModel: {} }, short).median, null);
 });

@@ -1,5 +1,6 @@
 // Scarica previsioni, neve al suolo e località.
 import { MODELS, FALLBACK, VARIABLES, mergeHours } from './calc.js';
+import { SERVER } from './sync.js';
 
 const FORECAST = 'https://api.open-meteo.com/v1/forecast';
 const SEARCH = 'https://geocoding-api.open-meteo.com/v1/search';
@@ -19,7 +20,7 @@ async function get(url, as = 'json') {
   return res[as]();
 }
 
-function forecastUrl(points, keys) {
+export function forecastUrl(points, keys) {
   const list = (k) => points.map((p) => p[k]).join(',');
   const q = new URLSearchParams({
     latitude: list('lat'), longitude: list('lon'), elevation: list('alt'), hourly: VARIABLES.join(','),
@@ -31,6 +32,24 @@ function forecastUrl(points, keys) {
 // Con un solo modello Open-Meteo non aggiunge il nome del modello alle variabili: lo si aggiunge qui.
 export function addSuffix(block, key) {
   return Object.fromEntries(Object.entries(block).map(([k, v]) => [k === 'time' || k.endsWith(`_${key}`) ? k : `${k}_${key}`, v]));
+}
+
+// Previsioni dall'archivio comune (server/worker.js): non consumano il limite di chi apre la pagina.
+// null se il server non le ha: in quel caso si chiedono direttamente al servizio meteo.
+async function fetchShared(p, server) {
+  try {
+    const res = await fetch(`${server}/meteo?punto=${p.lat},${p.lon},${p.alt}`, { signal: AbortSignal.timeout(15000), cache: 'no-store' });
+    if (!res.ok) return null;
+    const raw = await res.json();
+    return raw.hourly && raw.daily ? { ...raw, time: Number(res.headers.get('X-Time')) || null } : null;
+  } catch { return null; }
+}
+
+// Esegue i lavori pochi alla volta: il servizio meteo rifiuta troppe richieste nello stesso istante.
+const AT_ONCE = 6;
+async function inTurn(items, job) {
+  const queue = [...items];
+  await Promise.all(Array.from({ length: AT_ONCE }, async () => { while (queue.length) await job(queue.shift()); }));
 }
 
 async function fetchPoints(points) {
@@ -53,15 +72,22 @@ async function fetchPoints(points) {
 
 function prepare(raw) {
   const pick = (name) => KEYS.map((k) => raw.daily[`${name}_${k}`]).find((l) => l?.some(Boolean)) ?? [];
-  return { ...mergeHours(raw), sunrise: pick('sunrise'), sunset: pick('sunset') };
+  return { ...mergeHours(raw), time: raw.time ?? Math.floor(Date.now() / 1000), sunrise: pick('sunrise'), sunset: pick('sunset') };
 }
 
-// Restituisce { idComprensorio: { top } }, o i livelli chiesti ('base', 'top').
-export async function loadForecasts(resorts, levels = ['top']) {
+// Restituisce { idComprensorio: { top } }, o i livelli chiesti ('base', 'top'). time è l'ora in cui i dati sono stati scaricati.
+// Prima l'archivio comune, poi il servizio meteo per ciò che manca. server = null salta l'archivio.
+export async function loadForecasts(resorts, levels = ['top'], server = SERVER) {
   const out = {};
+  const missing = [];
+  await inTurn(resorts, async (r) => {
+    const raws = server ? await Promise.all(levels.map((l) => fetchShared(r[l], server))) : [null];
+    if (raws.every(Boolean)) out[r.id] = Object.fromEntries(levels.map((l, i) => [l, prepare(raws[i])]));
+    else missing.push(r);
+  });
   const groups = [];
   const size = Math.floor(20 / levels.length);
-  for (let i = 0; i < resorts.length; i += size) groups.push(resorts.slice(i, i + size));
+  for (let i = 0; i < missing.length; i += size) groups.push(missing.slice(i, i + size));
   await Promise.all(groups.map(async (group) => {
     const data = await fetchPoints(group.flatMap((r) => levels.map((l) => r[l])));
     group.forEach((r, i) => { out[r.id] = Object.fromEntries(levels.map((l, j) => [l, prepare(data[levels.length * i + j])])); });
