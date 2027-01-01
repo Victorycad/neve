@@ -1,9 +1,9 @@
 // Calcoli puri: nessun accesso a rete o pagina, così si possono provare con i test.
 
 export const MODELS = [
-  { id: 'swiss', label: 'MeteoSvizzera ICON-CH', keys: ['meteoswiss_icon_ch1', 'meteoswiss_icon_ch2'] },
+  { id: 'swiss', label: 'MeteoSvizzera ICON-CH', keys: ['meteoswiss_icon_ch1', 'meteoswiss_icon_ch2'], minLat: 44.5 },
   { id: 'italy', label: 'ItaliaMeteo ICON-2I', keys: ['italia_meteo_arpae_icon_2i'] },
-  { id: 'germany', label: 'DWD ICON-D2', keys: ['icon_d2'] },
+  { id: 'germany', label: 'DWD ICON-D2', keys: ['icon_d2'], minLat: 44.5 },
   { id: 'europe', label: 'ECMWF IFS', keys: ['ecmwf_ifs'] },
 ];
 export const FALLBACK = 'best_match';

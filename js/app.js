@@ -1,5 +1,5 @@
 import { MODELS, windowTotal, reliability, summarizeDay, scoreDay, bestDay, rankPlaces, verdict, today } from './calc.js';
-import { AVALANCHE_DEFAULT } from './resorts.js';
+import { AVALANCHE_DEFAULT, CATALOG, ZONES, accessOf, fromCatalog } from './resorts.js';
 import { createStore } from './store.js';
 import { createSync, parseCode, showCode } from './sync.js';
 import { loadForecasts, loadSnowDepth, missingModels, searchPlaces } from './data.js';
@@ -47,8 +47,19 @@ function sky(code) {
 }
 const skyIcon = (code) => el('span', { className: 'sky', role: 'img', 'aria-label': sky(code)[1], title: sky(code)[1] }, sky(code)[0]);
 
+// Previsioni di comprensori non preferiti, chieste per zona: restano solo in memoria.
+const extra = {};
+const isFresh = (x) => x && nowSec() - x.time <= FRESH;
+const forecastOf = (id, level = 'top') => state.forecasts[id]?.[level] ?? (isFresh(extra[id]) ? extra[id][level] : undefined);
+async function loadExtra(resorts, levels) {
+  const got = await loadForecasts(resorts, levels);
+  for (const [id, f] of Object.entries(got)) extra[id] = { ...(isFresh(extra[id]) ? extra[id] : { time: nowSec() }), ...f };
+}
+const weatherError = (e) => (e.status === 429 ? 'Troppe richieste al servizio meteo: riprova più tardi.' : 'Non riesco a scaricare le previsioni: controlla la connessione.');
+
 const loaded = () => store.list().filter((r) => state.forecasts[r.id]);
 function daysOf(f) { const first = today(f.offset, nowSec()); return Array.from({ length: 7 }, (_, i) => first + i); }
+const spot = (p) => `${p.name}, ${p.alt} m`;
 const snowIn = (f, hours) => windowTotal(f.hours, nowSec(), nowSec() + hours * 3600, 'snowfall');
 function weatherScore(f) {
   const s = daysOf(f).slice(0, 3).map((d) => scoreDay(f.hours, d, { withSnow: false })?.score).filter(Number.isFinite);
@@ -81,7 +92,7 @@ function card(r) {
   const best = bestDay(f.hours, days, nowSec());
   const s48 = snowIn(f, 48);
   return el('article', { className: 'card' },
-    el('div', {}, el('h2', {}, r.name), el('p', { className: 'soft' }, `In quota: ${r.top.name}, ${r.top.alt} m`)),
+    el('div', {}, el('h2', {}, r.name), el('p', { className: 'soft' }, `In quota: ${spot(r.top)}`)),
     t && el('div', { className: 'now' }, skyIcon(t.code), el('div', {},
       el('strong', {}, `${num(t.tmin)}° / ${num(t.tmax)}°`), ` oggi, ${sky(t.code)[1]}`,
       el('p', { className: 'soft' }, `Percepita fino a ${num(t.feels, '°')} · vento ${num(t.wind, ' km/h')}, raffiche ${num(t.gust)}`),
@@ -100,7 +111,7 @@ function card(r) {
     })),
     el('p', { className: 'soft legend' }, 'Per giorno: massima, minima, neve, pioggia, raffiche in km/h'),
     best && el('p', {}, `★ Giorno migliore: ${when(best.day, best.day - days[0])}`, best.reasons.length ? ` (${best.reasons.join(', ')})` : ''),
-    el('button', { type: 'button', onclick: () => openDetail(r) }, 'Ora per ora'));
+    el('div', { className: 'actions' }, el('button', { type: 'button', onclick: () => openDetail(r) }, 'Ora per ora'), el('button', { type: 'button', onclick: () => openGuide(r) }, 'Guidami')));
 }
 
 function render() {
@@ -110,15 +121,13 @@ function render() {
     weather: (r) => -(state.forecasts[r.id] ? weatherScore(state.forecasts[r.id].top) : -Infinity),
   }[$('sort').value];
   list.sort((a, b) => (value ? (value(a) - value(b)) || 0 : 0) || a.name.localeCompare(b.name, 'it'));
-  $('cards').replaceChildren(...(list.length ? list.map(card) : [el('p', {}, 'Nessun comprensorio. Premi “+ Aggiungi” o “Ripristina”.')]));
-  $('reset').hidden = !store.changed();
-  $('advise').disabled = !loaded().length;
+  $('cards').replaceChildren(...(list.length ? list.map(card) : [el('article', { className: 'card' }, el('h2', {}, 'Scegli i tuoi comprensori'), el('p', {}, 'Qui vedrai meteo e neve dei tuoi preferiti.'), el('button', { type: 'button', className: 'primary', onclick: openCatalog }, 'Apri il catalogo'))]));
   $('refresh').disabled = Boolean(loading);
   $('updated').textContent = loading ? 'Carico le previsioni…' : state.time
-    ? `Aggiornato ${new Intl.DateTimeFormat('it', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(state.time * 1000)}` : 'Nessun dato';
+    && loaded().length ? `Aggiornato ${new Intl.DateTimeFormat('it', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(state.time * 1000)}` : list.length ? 'Nessun dato' : '';
   const notes = [problem, syncProblem];
   if (!loading && state.time) {
-    const missing = missingModels(state.forecasts);
+    const missing = missingModels(state.forecasts, loaded());
     if (loaded().length && missing.length) notes.push(`Modelli non disponibili ora: ${missing.join(', ')}.`);
     const names = { trentino: 'Trentino', bolzano: 'Alto Adige' };
     const silent = Object.keys(names).filter((k) => state.depth[k] === null);
@@ -150,8 +159,7 @@ async function refresh({ onlyMissing = false } = {}) {
       await writeCache();
     } catch (error) {
       console.error(error);
-      const why = error.status === 429 ? 'Troppe richieste al servizio meteo: riprova più tardi.' : 'Non riesco a scaricare le previsioni: controlla la connessione.';
-      problem = why + (state.time ? ' Sotto vedi gli ultimi dati salvati.' : '');
+      problem = weatherError(error) + (state.time ? ' Sotto vedi gli ultimi dati salvati.' : '');
     }
   })();
   await loading;
@@ -185,8 +193,12 @@ function segment(options, current, pick) {
 }
 
 function openDetail(r, level = 'top', day = null) {
-  const f = state.forecasts[r.id][level];
-  const p = r[level];
+  const f = forecastOf(r.id, level);
+  if (!f) {
+    open($('detail'), r.name, el('p', { role: 'status' }, 'Carico le previsioni…'));
+    loadExtra([r], [level]).then(() => { if ($('detail').open) openDetail(r, level, day); }, (error) => { console.error(error); open($('detail'), r.name, el('p', { role: 'alert' }, weatherError(error))); });
+    return;
+  }
   const days = daysOf(f);
   day ??= days[0];
   const index = f.sunrise.findIndex((t) => Math.floor((t + f.offset) / 86400) === day);
@@ -198,7 +210,7 @@ function openDetail(r, level = 'top', day = null) {
   const s48 = snowIn(f, 48);
   const d = summarizeDay(f.hours, day);
   open($('detail'), r.name,
-    segment([['base', `Paese: ${r.base.name}, ${r.base.alt} m`], ['top', `Cima: ${r.top.name}, ${r.top.alt} m`]], level, (v) => openDetail(r, v, day)),
+    segment([['base', `In basso: ${spot(r.base)}`], ['top', `In alto: ${spot(r.top)}`]], level, (v) => openDetail(r, v, day)),
     segment(days.map((d, i) => [d, `${i === 0 ? 'oggi' : dayName(d, 'long')} ${dayDate(d).getUTCDate()}`]), day, (v) => openDetail(r, level, v)),
     el('p', { className: 'soft' }, `${fullDay(day)} · alba ${clock(f.sunrise[index], f.offset)} · tramonto ${clock(f.sunset[index], f.offset)}`),
     d && el('div', { className: 'now summary' }, skyIcon(d.code), el('div', {},
@@ -207,12 +219,30 @@ function openDetail(r, level = 'top', day = null) {
       el('p', { className: 'soft' }, `Percepita fino a ${num(d.feels, '°')} · vento ${num(d.wind, ' km/h')}, raffiche ${num(d.gust)} nell'arco delle 24 ore`))),
     el('div', { className: 'scroll' }, el('table', {}, el('thead', {}, el('tr', {}, heads.map((h) => el('th', {}, h)))), el('tbody', {}, f.hours.filter((h) => h.day === day).map(row)))),
     el('h3', {}, 'Neve nelle prossime 48 ore, modello per modello'),
-    el('div', { className: 'scroll' }, el('table', {}, el('tbody', {}, MODELS.map((m) => el('tr', {}, el('td', {}, m.label), el('td', {}, m.id in s48.perModel ? num(s48.perModel[m.id], ' cm', 1) : 'non copre 48 ore')))))),
+    el('div', { className: 'scroll' }, el('table', {}, el('tbody', {}, MODELS.map((m) => el('tr', {}, el('td', {}, m.label), el('td', {}, m.id in s48.perModel ? num(s48.perModel[m.id], ' cm', 1) : 'nessun dato per 48 ore')))))),
     depthText(r) && el('p', { style: 'margin-top:12px' }, depthText(r)),
     el('p', { className: 'links' },
+      el('button', { type: 'button', className: 'primary', onclick: () => openGuide(r) }, 'Guidami'),
       r.site && el('a', { href: r.site, target: '_blank', rel: 'noopener' }, 'Piste aperte e sito ufficiale'),
       el('a', { href: r.avalanche ?? AVALANCHE_DEFAULT, target: '_blank', rel: 'noopener' }, 'Bollettino valanghe')),
-    el('button', { type: 'button', onclick: () => removeResort(r) }, 'Togli dai preferiti'));
+    store.has(r.id) ? el('button', { type: 'button', onclick: () => removeResort(r) }, 'Togli dai preferiti')
+      : el('button', { type: 'button', onclick: () => { store.add(r); render(); openDetail(r, level, day); favoritesChanged(); } }, '☆ Aggiungi ai preferiti'));
+}
+
+// Indicazioni stradali: km e tempo li calcola l'app di mappe, con il traffico e dalla posizione attuale.
+function openGuide(r) {
+  const { note, exact, parking } = accessOf(r);
+  const go = (href, label, className) => el('a', { href, target: '_blank', rel: 'noopener', className }, label);
+  open($('guide'), `Come arrivare: ${r.name}`,
+    el('p', {}, exact ? 'Scegli da quale impianto vuoi salire: ti porto al suo parcheggio.' : 'Per questo comprensorio non conosco i parcheggi: ti porto alla partenza più bassa degli impianti.'),
+    note && el('p', { className: 'note' }, note),
+    el('ul', { className: 'list' }, parking.map((p) => {
+      const to = `${p.lat},${p.lon}`;
+      const facts = [p.name, p.size && `${p.size} posti`, p.fee === true ? 'a pagamento' : p.fee === false ? 'gratuito' : null].filter(Boolean).join(' · ');
+      return el('li', {}, el('b', {}, p.lifts.join(', ')), facts && el('p', { className: 'soft' }, facts),
+        el('div', { className: 'seg' }, go(`https://www.google.com/maps/dir/?api=1&destination=${to}&travelmode=driving`, 'Guidami', 'go primary'), go(`https://maps.apple.com/?daddr=${to}&dirflg=d`, 'Con Mappe di Apple', 'go')));
+    })),
+    el('p', { className: 'soft', style: 'margin-top:12px' }, 'Nella mappa vedi chilometri, tempo e traffico da dove ti trovi. Parcheggi e tariffe vengono da OpenStreetMap: controlla sul posto, e verifica che l’impianto sia aperto.'));
 }
 
 function removeResort(r) {
@@ -228,24 +258,34 @@ const reasonsOf = (x) => (x.reasons.length ? x.reasons.join(', ') : 'condizioni 
 
 // Nome cliccabile: apre la scheda sul giorno indicato, sopra i consigli. Chiudendola si torna lì.
 function resortLink(x, prefix = '') {
-  const r = store.list().find((y) => y.id === x.id);
+  const r = fromCatalog(x.id) ?? store.list().find((y) => y.id === x.id);
   return el('button', { type: 'button', className: 'link', onclick: () => openDetail(r, 'top', x.day) }, `${prefix}${r.name}`);
 }
 
 function openAdviser() {
-  const resorts = loaded();
-  const boxes = resorts.map((r) => el('input', { type: 'checkbox', value: r.id, onchange: sync }));
+  let scope = loaded().length ? 'fav' : ZONES[0].id;
+  let resorts = []; let boxes = []; let run = 0;
+  let wanted = null; // null = qualsiasi giorno, altrimenti quanti giorni da oggi
   const all = el('input', { type: 'checkbox', onchange: () => { boxes.forEach((b) => { b.checked = all.checked; }); sync(); } });
   const ask = el('button', { type: 'button', className: 'primary', onclick: answer }, 'Dimmi dove e quando');
   const result = el('div', { 'aria-live': 'polite' });
-  const rankOf = (list) => rankPlaces(list.map((r) => ({ id: r.id, ...state.forecasts[r.id].top })), nowSec());
-  // Giorni proponibili: oggi sparisce da metà mattina, come nei consigli.
-  const dates = [...new Map(rankOf(resorts).map((x) => [x.ahead, x.day]))].sort((a, b) => a[0] - b[0]);
-  let wanted = null; // null = qualsiasi giorno, altrimenti quanti giorni da oggi
+  const checks = el('div', { className: 'checks' });
   const dateBox = el('div');
+  const where = el('select', { onchange: () => { scope = where.value; drawPlaces(); } },
+    loaded().length > 0 && el('option', { value: 'fav' }, 'I miei preferiti'), ZONES.map((z) => el('option', { value: z.id }, z.name)));
+
+  function drawPlaces() {
+    resorts = scope === 'fav' ? loaded() : CATALOG.filter((r) => r.zone === scope);
+    boxes = resorts.map((r) => el('input', { type: 'checkbox', value: r.id, checked: scope !== 'fav', onchange: sync }));
+    checks.replaceChildren(el('label', {}, all, el('b', {}, 'Seleziona tutti')), ...resorts.map((r, i) => el('label', {}, boxes[i], r.name)));
+    sync();
+  }
   function drawDates() {
-    const label = (ahead, day) => `${ahead === 0 ? 'oggi' : ahead === 1 ? 'domani' : dayName(day, 'long')} ${dayDate(day).getUTCDate()}`;
-    dateBox.replaceChildren(segment([[null, 'Qualsiasi giorno'], ...dates.map(([ahead, day]) => [ahead, label(ahead, day)])], wanted, (v) => {
+    const now = new Date();
+    const first = today(-now.getTimezoneOffset() * 60, nowSec());
+    // Oggi sparisce da metà mattina, come nei consigli.
+    const days = Array.from({ length: 7 }, (_, i) => i).slice(now.getHours() < 11 ? 0 : 1);
+    dateBox.replaceChildren(segment([[null, 'Qualsiasi giorno'], ...days.map((i) => [i, `${i === 0 ? 'oggi' : i === 1 ? 'domani' : dayName(first + i, 'long')} ${dayDate(first + i).getUTCDate()}`])], wanted, (v) => {
       wanted = v;
       drawDates();
       if (result.hasChildNodes()) answer();
@@ -256,7 +296,7 @@ function openAdviser() {
     return [
       el('h3', {}, `Classifica per ${when(ranked[0].day, ranked[0].ahead)}`),
       el('ol', { className: 'list' }, ranked.map((x, i) => {
-        const d = summarizeDay(state.forecasts[x.id].top.hours, x.day);
+        const d = summarizeDay(forecastOf(x.id).hours, x.day);
         return el('li', {}, resortLink(x, `${i + 1}. `), `: ${verdict(x.score)}`,
           el('p', { className: 'soft' }, reasonsOf(x)),
           el('p', { className: 'soft' }, `${num(d.tmin)}° / ${num(d.tmax)}° · sole ${num(d.sun, ' h')} · neve ${cm(d.snow.median)} · raffiche ${num(x.gust, ' km/h')} tra le 9 e le 16`));
@@ -266,14 +306,26 @@ function openAdviser() {
   }
   function sync() {
     const n = boxes.filter((b) => b.checked).length;
-    all.checked = n === boxes.length;
+    all.checked = n > 0 && n === boxes.length;
     all.indeterminate = n > 0 && n < boxes.length;
     ask.disabled = !n;
+    run += 1; // una risposta ancora in arrivo riguarderebbe la scelta precedente
     result.replaceChildren();
   }
-  function answer() {
-    const chosen = resorts.filter((r) => boxes.some((b) => b.checked && b.value === r.id));
-    const ranked = rankOf(chosen).filter((x) => wanted === null || x.ahead === wanted);
+  async function answer() {
+    const mine = ++run;
+    const chosen = resorts.filter((r, i) => boxes[i].checked);
+    const needed = chosen.filter((r) => !forecastOf(r.id));
+    if (needed.length) {
+      result.replaceChildren(el('p', {}, `Scarico le previsioni di ${needed.length} ${needed.length === 1 ? 'comprensorio' : 'comprensori'}…`));
+      try { await loadExtra(needed, ['top']); } catch (error) {
+        console.error(error);
+        if (mine === run) result.replaceChildren(el('p', { role: 'alert' }, weatherError(error)));
+        return;
+      }
+      if (mine !== run) return;
+    }
+    const ranked = rankPlaces(chosen.map((r) => ({ id: r.id, ...forecastOf(r.id) })), nowSec()).filter((x) => wanted === null || x.ahead === wanted);
     if (!ranked.length) { result.replaceChildren(el('p', {}, 'Dati insufficienti: premi “Aggiorna” e riprova.')); return; }
     const top = ranked[0];
     const good = verdict(top.score) !== 'sconsigliato';
@@ -283,24 +335,79 @@ function openAdviser() {
       el('div', { className: 'winner' }, good ? 'La scelta migliore' : wanted === null ? 'Nessun giorno davvero buono. Il meno peggio è' : 'Giornata poco adatta ovunque. Il meno peggio è',
         el('strong', {}, resortLink(top), `, ${when(top.day, top.ahead)}`), `Giudizio: ${verdict(top.score)}, ${reasonsOf(top)}.`),
       ...(wanted !== null ? dayRanking(ranked, chosen) : [el('h3', {}, 'I giorni consigliati per comprensorio'),
-      el('ul', { className: 'list' }, places.map((id) => {
-        const mine = ranked.filter((x) => x.id === id);
-        const fine = mine.filter((x) => x.score >= 40).slice(0, 3);
-        return el('li', {}, resortLink(mine[0]), (fine.length ? fine : mine.slice(0, 1)).map((x) => el('p', { className: 'soft' }, `${when(x.day, x.ahead)}: ${verdict(x.score)}, ${reasonsOf(x)}`)));
-      })),
-      el('h3', {}, 'Il posto migliore giorno per giorno'),
-      el('ul', { className: 'list' }, days.map((d) => {
-        const x = ranked.find((y) => y.day === d);
-        return el('li', {}, el('b', {}, when(d, x.ahead)), el('p', {}, resortLink(x)), el('p', { className: 'soft' }, `${verdict(x.score)}, ${reasonsOf(x)}`));
-      }))]),
+        el('ul', { className: 'list' }, places.map((id) => {
+          const own = ranked.filter((x) => x.id === id);
+          const fine = own.filter((x) => x.score >= 40).slice(0, 3);
+          return el('li', {}, resortLink(own[0]), (fine.length ? fine : own.slice(0, 1)).map((x) => el('p', { className: 'soft' }, `${when(x.day, x.ahead)}: ${verdict(x.score)}, ${reasonsOf(x)}`)));
+        })),
+        el('h3', {}, 'Il posto migliore giorno per giorno'),
+        el('ul', { className: 'list' }, days.map((d) => {
+          const x = ranked.find((y) => y.day === d);
+          return el('li', {}, el('b', {}, when(d, x.ahead)), el('p', {}, resortLink(x)), el('p', { className: 'soft' }, `${verdict(x.score)}, ${reasonsOf(x)}`));
+        }))]),
       el('p', { className: 'soft', style: 'margin-top:12px' }, 'Valuta meteo e neve fresca in quota, tra le 9 e le 16. Non tiene conto di piste e impianti aperti, affollamento o rischio valanghe.'));
     result.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   }
-  open($('adviser'), 'Dove e quando sciare?',
-    el('h3', {}, 'Quando vuoi sciare?'), dateBox, el('h3', {}, 'Dove?'),
-    el('div', { className: 'checks' }, el('label', {}, all, el('b', {}, 'Seleziona tutti')), resorts.map((r, i) => el('label', {}, boxes[i], r.name))), ask, result);
+  open($('adviser'), 'Dove e quando sciare?', el('h3', {}, 'Quando vuoi sciare?'), dateBox,
+    el('label', { className: 'field' }, el('b', {}, 'Dove?'), where), checks, ask, result);
+  where.value = scope;
   drawDates();
-  sync();
+  drawPlaces();
+}
+
+// Dopo una modifica ai preferiti: la manda agli altri dispositivi e scarica le previsioni che mancano.
+async function favoritesChanged() {
+  syncNow();
+  await loading;
+  await refresh({ onlyMissing: true });
+}
+
+const plain = (x) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[’']/g, ' ').toLowerCase();
+
+function openCatalog() {
+  let touched = false;
+  const body = el('div');
+  const search = el('input', { type: 'search', placeholder: 'Es. Livigno', autocomplete: 'off', oninput: draw });
+  const opened = new Set();
+  function row(r) {
+    const star = el('button', { type: 'button', className: 'star', onclick: () => {
+      if (store.has(r.id)) store.remove(r.id); else store.add(r);
+      touched = true;
+      paint();
+      for (const u of updaters) u();
+    } });
+    const paint = () => { const on = store.has(r.id); star.textContent = on ? '★' : '☆'; star.setAttribute('aria-pressed', on); star.setAttribute('aria-label', `${r.name}: preferito`); };
+    paint();
+    return el('li', { className: 'pick' }, star, el('div', {}, resortLink({ id: r.id, day: null }), el('p', { className: 'soft' }, `${r.base.alt}–${r.top.alt} m${r.km ? ` · ${r.km} km di piste` : ''}`)));
+  }
+  let updaters = [];
+  function draw() {
+    const q = plain(search.value.trim());
+    updaters = [];
+    if (q) {
+      const found = CATALOG.filter((r) => plain(`${r.name} ${r.base.name} ${r.top.name}`).includes(q));
+      body.replaceChildren(found.length ? el('ul', { className: 'list' }, found.map(row)) : el('p', {}, 'Nessun comprensorio con questo nome.'));
+      return;
+    }
+    body.replaceChildren(...ZONES.map((z) => {
+      const list = CATALOG.filter((r) => r.zone === z.id);
+      const count = el('span', { className: 'soft' });
+      const update = () => { const n = list.filter((r) => store.has(r.id)).length; count.textContent = ` ${list.length}${n ? ` · ★ ${n}` : ''}`; };
+      update();
+      updaters.push(update);
+      const box = el('details', { open: opened.has(z.id) }, el('summary', {}, el('b', {}, z.name), count));
+      const fill = () => { if (box.open && box.children.length === 1) box.append(el('ul', { className: 'list' }, list.map(row))); opened[box.open ? 'add' : 'delete'](z.id); };
+      box.addEventListener('toggle', fill);
+      if (box.open) fill();
+      return box;
+    }));
+  }
+  const dialog = $('catalog');
+  open(dialog, 'Catalogo dei comprensori', el('p', { className: 'soft' }, 'Tocca la stella per aggiungere o togliere un preferito, il nome per vedere le previsioni. Il catalogo non dice se gli impianti sono aperti.'),
+    el('label', { className: 'field' }, 'Cerca', search), body,
+    el('p', { style: 'margin-top:16px' }, el('button', { type: 'button', onclick: openAdder }, 'Non lo trovi? Aggiungilo a mano')));
+  dialog.onclose = () => { dialog.onclose = null; render(); if (touched) favoritesChanged(); };
+  draw();
 }
 
 function openAdder() {
@@ -327,9 +434,9 @@ function openAdder() {
       const point = { lat: p.latitude, lon: p.longitude };
       store.add({ id: `geo-${p.id}`, name: p.name, base: { name: p.name, alt: base, ...point }, top: { name: 'cima', alt: top, ...point } });
       $('adder').close();
-      syncNow();
-      await loading;
-      await refresh({ onlyMissing: true });
+      $('catalog').close();
+      render();
+      await favoritesChanged();
     };
     open($('adder'), `Aggiungi ${p.name}`, el('p', {}, `Quota del paese: ${base} m`),
       el('label', { className: 'field' }, 'Quota della cima delle piste, in metri', alt), error,
@@ -385,8 +492,7 @@ async function joinFromLink() {
 $('sync').onclick = () => openSync();
 $('refresh').onclick = async () => { await Promise.all([refresh(), syncNow()]); };
 $('advise').onclick = openAdviser;
-$('add').onclick = openAdder;
-$('reset').onclick = async () => { if (confirm('Tornare alla lista di base? Le località aggiunte verranno tolte.')) { store.reset(); syncNow(); render(); await loading; if (loaded().length < store.list().length) await refresh({ onlyMissing: true }); } };
+$('add').onclick = openCatalog;
 $('sort').value = localStorage.getItem('neve.ordine') ?? 'snow';
 if (!$('sort').value) $('sort').value = 'snow';
 $('sort').onchange = () => { localStorage.setItem('neve.ordine', $('sort').value); render(); };
@@ -399,6 +505,7 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catc
 
 const saved = await readCache();
 if (saved?.forecasts) state = saved;
+store.migrate(Boolean(saved || sync.code() || ['neve.preferiti', 'neve.ordine'].some((k) => localStorage.getItem(k) !== null)));
 render();
 await joinFromLink();
 await Promise.all([syncNow(), isStale() ? refresh({ onlyMissing: true }) : null]);

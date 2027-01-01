@@ -4,27 +4,29 @@ Aggiornato: 1 gennaio 2027. Pagina online: https://victorycad.github.io/neve/
 
 ## Fatto
 
-- Schede con meteo e neve a 7 giorni per 9 comprensori, da quattro gruppi di modelli.
-- Dettaglio ora per ora per paese e cima, giorno migliore, ordinamento.
-- "Dove e quando sciare?" con selezione dei comprensori e "Seleziona tutti" e scelta della data. I nomi nei risultati aprono la scheda del comprensorio.
-- Aggiunta, rimozione e ripristino dei preferiti.
-- Sincronizzazione tra dispositivi con codice personale: programma `neve` su Cloudflare Workers e database D1 `neve` (UE), piano gratuito. Codice in `server/`, indirizzo in `js/sync.js`. Il codice personale non va mai scritto in questi file, che sono pubblici.
-- Date accanto ai giorni; firma in alto a sinistra.
-- Aggiungendo un comprensorio si scarica solo quello.
-- Neve misurata al suolo per Trentino e Alto Adige.
-- Uso senza rete con gli ultimi dati, icona per il telefono.
-- Test automatici e prova in Chrome a misura Mac e telefono.
+- Schede con meteo e neve a 7 giorni dei preferiti, da quattro gruppi di modelli; dettaglio ora per ora in basso e in alto.
+- Catalogo di 201 comprensori in 11 zone, con ricerca e preferiti a stella. Chi apre la pagina per la prima volta sceglie i suoi.
+- "Dove e quando sciare?" tra i preferiti o in una zona intera, per un giorno preciso o per la settimana.
+- "Guidami": parcheggi vicini alla partenza degli impianti, con indicazioni in Google Maps o Mappe di Apple (km e tempo li mostra la mappa).
+- Sincronizzazione con codice personale: programma `neve` su Cloudflare Workers e database D1 `neve` (UE), piano gratuito. Codice in `server/`, indirizzo in `js/sync.js`. Il codice personale non va mai scritto in questi file, che sono pubblici.
+- Neve misurata al suolo per Trentino e Alto Adige. Uso senza rete. Firma in alto a sinistra.
+- Test automatici (`node --test`) e prove in Chrome a misura di Mac e telefono.
+
+## Aggiornare catalogo e parcheggi
+
+`js/catalog.js` e `js/parking.js` sono generati da `tools/catalogo.py` e poi `tools/parcheggi.py`: le istruzioni e i file da scaricare sono all'inizio degli script. I 9 comprensori di partenza sono curati a mano in `js/resorts.js`.
 
 ## Da fare
 
 - Prova su un telefono vero.
-- Tarare il punteggio di "Dove e quando sciare?" sui gusti dell'utente.
+- Tarare il punteggio dei consigli sui gusti dell'utente.
+- Correggere man mano gli errori segnalati nel catalogo.
 
 ## Problemi aperti
 
-- Il servizio meteo gratuito ha limiti orari e giornalieri per connessione: durante lo sviluppo usare dati simulati nelle prove ripetute.
-- Un codice di sincronizzazione non si può revocare dalla pagina: si scollega e se ne crea uno nuovo.
+- Il catalogo non sa se un comprensorio o un impianto è aperto quest'anno.
+- Parcheggi da OpenStreetMap: tariffe e posti spesso mancano; 11 comprensori non hanno parcheggi noti e portano alla partenza più bassa degli impianti.
+- Neve al suolo assente fuori da Trentino e Alto Adige.
+- Il servizio meteo gratuito ha limiti orari e giornalieri per connessione: nelle prove ripetute usare dati simulati.
+- Un codice di sincronizzazione non si può revocare dalla pagina.
 - Il programma su Cloudflare non si aggiorna da GitHub: dopo una modifica a `server/worker.js` va ripubblicato.
-- Cervinia e Zermatt: neve al suolo solo tramite link. Lo SLF svizzero non permette la lettura diretta dal browser; per la Valle d'Aosta non è stata trovata una fonte aperta.
-- Cermis e Plan de Corones: la neve al suolo viene da una stazione vicina, non interna al comprensorio.
-- I comprensori aggiunti dalla pagina usano le coordinate del paese anche per la cima, e non hanno neve al suolo.

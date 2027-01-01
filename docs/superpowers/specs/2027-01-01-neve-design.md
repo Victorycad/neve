@@ -87,3 +87,11 @@ Piste e impianti aperti, webcam, notifiche, account, valutazione del rischio val
 - Confronto di alcuni valori con la risposta diretta di Open-Meteo.
 - Prova di aggiunta, rimozione, ripristino e assenza di rete.
 - Controllo a dimensioni Mac e telefono.
+
+## Aggiunta: catalogo, preferiti e Guidami (approvata il 1 gennaio 2027)
+
+- La pagina iniziale mostra solo i preferiti. "+ Aggiungi" apre il catalogo per zone, con ricerca e stella. I nuovi visitatori partono senza preferiti; chi usava già la pagina conserva i suoi.
+- "Dove e quando sciare?" lavora sui preferiti o su una zona intera, scaricando il meteo solo quando serve.
+- "Guidami" elenca i parcheggi entro 350 m dalla partenza degli impianti e apre la mappa. Chilometri e tempo li calcola la mappa, perché conosce posizione e traffico: la pagina non chiede la posizione.
+- Approcci scartati: caricare il meteo di tutta Italia a ogni apertura (lento, oltre i limiti gratuiti); calcolare km e tempi dentro la pagina (servirebbe un servizio a pagamento o senza traffico, e la posizione dell'utente).
+- Dati: OpenStreetMap tramite OpenSkiMap e Overpass, licenza ODbL, citati nella pagina.

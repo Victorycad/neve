@@ -29,7 +29,9 @@ button { cursor: pointer; } button:hover { border-color: var(--accent); } button
 .days span { display: block; } .date { display: block; font-size: 1rem; }
 .cm { color: var(--snow); font-weight: 600; }
 .legend { font-size: .78rem; text-align: center; margin-top: -6px; }
-.card button { margin-top: auto; }
+.actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: auto; }
+.go { display: inline-flex; align-items: center; min-height: 44px; padding: 9px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: inherit; text-decoration: none; }
+.note { background: var(--best); border-radius: 10px; padding: 10px 14px; margin: 10px 0; }
 dialog { width: min(860px, calc(100vw - 20px)); max-height: calc(100dvh - 20px); overflow: auto; border: 1px solid var(--line); border-radius: 18px; background: var(--bg); color: var(--ink); padding: 18px; }
 dialog::backdrop { background: rgb(0 0 0 / .5); }
 .head { display: flex; justify-content: space-between; align-items: start; gap: 12px; margin-bottom: 12px; }
@@ -46,4 +48,9 @@ th { color: var(--soft); font-weight: 500; } th:first-child, td:first-child { te
 .summary { margin: 12px 0; }
 .field { display: grid; gap: 4px; margin: 12px 0; } .results { display: grid; gap: 6px; } .results button { text-align: left; }
 .code { font: 700 1.35rem/1.4 ui-monospace, monospace; margin: 12px 0; user-select: all; overflow-wrap: anywhere; }
-.links { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 12px 0; }
+.links { align-items: center; display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 12px 0; }
+.pick { display: flex; gap: 12px; align-items: start; } .pick .link { padding-top: 0; min-height: 0; }
+.star { font-size: 1.5rem; line-height: 1; padding: 4px 10px; color: light-dark(#a86a00, #ffc94d); }
+details { background: var(--card); border: 1px solid var(--line); border-radius: 12px; margin: 8px 0; padding: 0 14px; }
+summary { cursor: pointer; padding: 12px 0; min-height: 44px; }
+.go.primary { background: light-dark(#0b62a8, #1d6cb0); color: #fff; border-color: transparent; }

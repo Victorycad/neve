@@ -2,7 +2,7 @@ import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseTrentino, parseBolzano, addSuffix, loadForecasts, missingModels } from '../js/data.js';
 import { createStore } from '../js/store.js';
-import { BASE_RESORTS } from '../js/resorts.js';
+import { BASE_RESORTS, CATALOG, ZONES, accessOf } from '../js/resorts.js';
 
 const now = new Date(2027, 0, 1, 12).getTime();
 const realFetch = globalThis.fetch;
@@ -30,20 +30,62 @@ test('Bolzano: legge fuso orario e scarta valori mancanti', () => {
   assert.deepEqual(Object.keys(r), ['X']);
 });
 
-test('preferiti: togli, aggiungi, ripristina, dati rovinati', () => {
-  const m = new Map();
-  const s = createStore({ getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: (k) => m.delete(k) });
-  const p = { name: 'X', lat: 1, lon: 1, alt: 1 };
-  s.remove('zermatt');
-  s.add({ id: 'livigno', name: 'Livigno', base: p, top: p });
-  assert.ok(!s.list().some((r) => r.id === 'zermatt'));
-  assert.equal(s.list().at(-1).id, 'livigno');
-  s.remove('livigno');
-  assert.equal(s.list().length, BASE_RESORTS.length - 1);
-  s.reset();
-  assert.equal(s.list().length, BASE_RESORTS.length);
-  m.set('neve.preferiti', '{rotto');
-  assert.equal(s.list().length, BASE_RESORTS.length);
+const memory = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: (k) => m.delete(k) }; };
+const p = { name: 'X', lat: 1, lon: 1, alt: 1 };
+
+test('preferiti: chi è nuovo parte da zero, chi usava già la pagina ritrova i suoi', () => {
+  const fresh = createStore(memory()); fresh.migrate(false);
+  assert.equal(fresh.list().length, 0);
+  const m = memory();
+  m.setItem('neve.preferiti', JSON.stringify({ entries: { zermatt: { t: 5, s: 'hidden' }, cervinia: { t: 9, s: 'gone' }, mio: { t: 5, s: 'added', r: { id: 'mio', name: 'Mio', base: p, top: p } } } }));
+  const old = createStore(m); old.migrate(true); old.migrate(true);
+  const ids = old.list().map((r) => r.id);
+  assert.equal(ids.length, BASE_RESORTS.length);
+  assert.ok(!ids.includes('zermatt') && ids.includes('cervinia') && ids.includes('mio'));
+  old.remove('cervinia'); old.migrate(true);
+  assert.ok(!old.has('cervinia'));
+});
+
+test('preferiti: il catalogo dà i dati completi, i salvataggi rovinati non bloccano', () => {
+  const m = memory(); const s = createStore(m);
+  s.add(CATALOG.find((r) => r.id === 'livigno'));
+  assert.ok(s.list()[0].zone === 'lombardia' && s.has('livigno'));
+  m.setItem('neve.preferiti', '{rotto');
+  assert.equal(s.list().length, 0);
+});
+
+test('catalogo: id unici, zone note, quote e coordinate sensate', () => {
+  assert.ok(CATALOG.length >= 200);
+  assert.equal(new Set(CATALOG.map((r) => r.id)).size, CATALOG.length);
+  for (const r of CATALOG) {
+    assert.ok(ZONES.some((z) => z.id === r.zone), r.name);
+    assert.ok(r.id.length <= 64 && r.avalanche.startsWith('https://') && r.top.alt > r.base.alt, r.name);
+    for (const q of [r.base, r.top]) assert.ok(q.lat > 36 && q.lat < 47.2 && q.lon > 6 && q.lon < 17 && q.alt < 3900, r.name);
+    if (r.site) assert.match(r.site, /^https?:\/\//);
+  }
+  for (const z of ZONES) assert.ok(CATALOG.some((r) => r.zone === z.id), z.name);
+});
+
+test('parcheggi: ogni comprensorio ha una destinazione vicina ai suoi impianti', () => {
+  let exact = 0;
+  for (const r of CATALOG) {
+    const a = accessOf(r);
+    exact += a.exact;
+    assert.ok(a.parking.length > 0, r.name);
+    for (const q of a.parking) {
+      assert.ok(q.lifts.length > 0 && q.lifts.every(Boolean), r.name);
+      const km = Math.hypot((q.lat - r.base.lat) * 111, (q.lon - r.base.lon) * 78);
+      assert.ok(km < 30, `${r.name}: ${Math.round(km)} km`);
+    }
+  }
+  assert.ok(exact >= 185);
+  assert.match(accessOf(BASE_RESORTS.find((r) => r.id === 'zermatt')).note, /Täsch/);
+});
+
+test('in Appennino i modelli solo alpini non sono segnalati come guasti', () => {
+  const only = (id) => ({ top: { hours: [{ models: Object.fromEntries(['swiss', 'italy', 'germany', 'europe'].map((k) => [k, { temperature_2m: k === 'italy' || k === 'europe' ? 1 : null }])) }] } });
+  assert.deepEqual(missingModels({ a: only() }, [{ id: 'a', top: { lat: 42 } }]), []);
+  assert.equal(missingModels({ a: only() }, [{ id: 'a', top: { lat: 46 } }]).length, 2);
 });
 
 const answer = (suffix) => ({ utc_offset_seconds: 3600, hourly: { time: [0], [`temperature_2m${suffix}`]: [1] }, daily: { time: [0] } });
@@ -56,7 +98,7 @@ test('se un modello è guasto, gli altri funzionano e il guasto è segnalato', a
   };
   const f = await loadForecasts([BASE_RESORTS[0]]);
   assert.equal(f.lusia.top.hours[0].v.temperature_2m, 1);
-  assert.deepEqual(missingModels(f), ['DWD ICON-D2']);
+  assert.deepEqual(missingModels(f, [BASE_RESORTS[0]]), ['DWD ICON-D2']);
 });
 
 test('limite di richieste: non insiste', async () => {

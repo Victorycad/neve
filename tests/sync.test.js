@@ -19,7 +19,7 @@ function fakeD1() {
   return { db, prepare, batch: async (list) => { const out = []; for (const s of list) out.push(await s.all()); return out; } };
 }
 const memory = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: (k) => m.delete(k) }; };
-const device = () => { const storage = memory(); const store = createStore(storage); return { storage, store, sync: createSync(storage, store, 'https://x.test') }; };
+const device = () => { const storage = memory(); const store = createStore(storage); store.migrate(true); return { storage, store, sync: createSync(storage, store, 'https://x.test') }; };
 const p = { name: 'Livigno', lat: 46.5, lon: 10.1, alt: 1816 };
 const livigno = { id: 'geo-1', name: 'Livigno', base: p, top: { ...p, name: 'cima', alt: 2800 } };
 const has = (d, id) => d.store.list().some((r) => r.id === id);
@@ -44,7 +44,7 @@ test('aggiungo sul telefono, lo ritrovo sul Mac; tolgo sul Mac, sparisce dal tel
   await mac.sync.run(); await phone.sync.run();
   assert.ok(!has(phone, 'geo-1') && !has(phone, 'zermatt'));
   assert.equal(phone.store.list().length, BASE_RESORTS.length - 1);
-  phone.store.reset(); await phone.sync.run(); await mac.sync.run();
+  phone.store.add(BASE_RESORTS.find((r) => r.id === 'zermatt')); await phone.sync.run(); await mac.sync.run();
   assert.equal(mac.store.list().length, BASE_RESORTS.length);
 });
 
@@ -91,8 +91,15 @@ test('orologio avanti di un anno: la modifica successiva di un altro dispositivo
 test('formato vecchio dei preferiti: non si perde nulla', () => {
   const s = memory();
   s.setItem('neve.preferiti', JSON.stringify({ hidden: ['zermatt'], added: [livigno] }));
-  const ids = createStore(s).list().map((r) => r.id);
-  assert.ok(ids.includes('geo-1') && !ids.includes('zermatt'));
+  const store = createStore(s); store.migrate(true);
+  const ids = store.list().map((r) => r.id);
+  assert.ok(ids.includes('geo-1') && !ids.includes('zermatt') && ids.length === BASE_RESORTS.length);
+});
+
+test('un dispositivo aggiornato più tardi non fa tornare ciò che è stato tolto', async () => {
+  const mac = device(); mac.store.remove('zermatt'); await mac.sync.create();
+  const late = device(); await late.sync.join(mac.sync.code()); await mac.sync.run();
+  assert.ok(!has(late, 'zermatt') && !has(mac, 'zermatt'));
 });
 
 test('codice: accetta link, minuscole, trattini e lettere simili', () => {

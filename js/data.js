@@ -51,22 +51,25 @@ function prepare(raw) {
   return { ...mergeHours(raw), sunrise: pick('sunrise'), sunset: pick('sunset') };
 }
 
-// Restituisce { idComprensorio: { base, top } }.
-export async function loadForecasts(resorts) {
+// Restituisce { idComprensorio: { base, top } }, o solo i livelli chiesti.
+export async function loadForecasts(resorts, levels = ['base', 'top']) {
   const out = {};
   const groups = [];
-  for (let i = 0; i < resorts.length; i += 10) groups.push(resorts.slice(i, i + 10));
+  const size = Math.floor(20 / levels.length);
+  for (let i = 0; i < resorts.length; i += size) groups.push(resorts.slice(i, i + size));
   await Promise.all(groups.map(async (group) => {
-    const data = await fetchPoints(group.flatMap((r) => [r.base, r.top]));
-    group.forEach((r, i) => { out[r.id] = { base: prepare(data[2 * i]), top: prepare(data[2 * i + 1]) }; });
+    const data = await fetchPoints(group.flatMap((r) => levels.map((l) => r[l])));
+    group.forEach((r, i) => { out[r.id] = Object.fromEntries(levels.map((l, j) => [l, prepare(data[levels.length * i + j])])); });
   }));
   return out;
 }
 
-// Modelli che non hanno dato nessun valore in nessuna località.
-export function missingModels(forecasts) {
-  const places = Object.values(forecasts);
-  return MODELS.filter((m) => !places.some((f) => f.top.hours.some((h) => h.models[m.id].temperature_2m !== null))).map((m) => m.label);
+// Modelli che non hanno dato nessun valore dove avrebbero dovuto (due coprono solo le Alpi).
+export function missingModels(forecasts, resorts) {
+  return MODELS.filter((m) => {
+    const places = resorts.filter((r) => forecasts[r.id] && r.top.lat >= (m.minLat ?? -90) && (!m.minLat || r.top.lat < 49));
+    return places.length && !places.some((r) => forecasts[r.id].top.hours.some((h) => h.models[m.id].temperature_2m !== null));
+  }).map((m) => m.label);
 }
 
 const isRecent = (date, now) => now - date < MAX_AGE_DAYS * 864e5 && date - now < 864e5;
