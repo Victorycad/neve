@@ -118,3 +118,10 @@ Piste e impianti aperti, webcam, notifiche, account, valutazione del rischio val
 - In "Dove e quando sciare?" si sceglie come pesare sole e neve fresca. Punti massimi: Equilibrato 50 e 40 (predefinito), Sole 80 e 10, Neve fresca 10 e 80.
 - Vento, pioggia, nebbia e gelo tolgono gli stessi punti in tutti i casi. La somma dei pesi resta 90, così con raffiche da 60 km/h il giudizio è sempre "sconsigliato".
 - Cambiare scelta ricalcola la classifica senza scaricare altri dati. Le schede usano sempre Equilibrato.
+
+## Aggiunta: tasto "Neve a terra" (chiesta il 1 gennaio 2027)
+
+- Quarta scelta in "Cosa conta di più?": ordina soprattutto secondo la neve già al suolo, misurata dalla stazione del comprensorio o da una vicina. Punti massimi: 80 per la neve al suolo (pieno a 150 cm) e 10 per il sole. Le penalità restano uguali.
+- Chi non ha una misura resta fuori dalla classifica ed è elencato a parte: nessun dato non vuol dire zero neve.
+- La misura è quella attuale, uguale per tutti i giorni. Accanto si leggono stazione, quota e data, perché quote diverse non sono del tutto confrontabili.
+- Le misure arrivano da Meteotrentino e Provincia di Bolzano, quindi non pesano sul limite di Open-Meteo.

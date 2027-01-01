@@ -15,6 +15,7 @@ let state = { time: null, forecasts: {}, depth: {} };
 let problem = '';
 let syncProblem = '';
 let loading = null;
+let depthTime = null; // quando è stata scaricata la neve al suolo
 let pressedEarly = false; // "Aggiorna" premuto con dati appena scaricati
 
 // Crea elementi con testo sicuro (mai HTML da fonti esterne).
@@ -106,9 +107,18 @@ function snowText(total) {
   return `${cm(total.median)}${range}`;
 }
 
+const depthOf = (r) => state.depth[r.station?.source]?.[r.station.code];
+// Scarica la neve al suolo solo se manca o è vecchia. Non passa da Open-Meteo, quindi non pesa sul suo limite.
+async function ensureDepth(resorts) {
+  const sources = new Set(resorts.map((r) => r.station?.source).filter(Boolean));
+  if (!sources.size || (isFresh(depthTime) && [...sources].every((s) => state.depth[s]))) return;
+  const got = await loadSnowDepth();
+  state.depth = Object.fromEntries(Object.entries(got).map(([s, v]) => [s, v ?? state.depth[s] ?? null]));
+  if ([...sources].every((s) => got[s])) depthTime = nowSec();
+}
 function depthText(r) {
   if (!r.station) return null;
-  const d = state.depth[r.station.source]?.[r.station.code];
+  const d = depthOf(r);
   const where = `${r.station.name}, ${r.station.alt} m${r.station.near ? ', stazione vicina' : ''}`;
   if (!d) return `Neve al suolo: n.d. (${where})`;
   const date = new Intl.DateTimeFormat('it', { day: 'numeric', month: 'short', ...(d.hasTime && { hour: '2-digit', minute: '2-digit' }), timeZone: d.hasTime ? 'Europe/Rome' : undefined }).format(d.when);
@@ -200,6 +210,7 @@ async function refresh({ onlyMissing = false } = {}) {
     try {
       const [forecasts, depth] = await Promise.all([loadForecasts(wanted), partial ? state.depth : loadSnowDepth()]);
       state = partial ? { ...state, forecasts: { ...state.forecasts, ...forecasts } } : { time: nowSec(), forecasts, depth };
+      if (!partial) depthTime = state.time;
       problem = '';
       await writeCache();
     } catch (error) {
@@ -327,6 +338,7 @@ const PRIORITY_TEXT = {
   balanced: ['Equilibrato', 'Sole e neve fresca contano quasi allo stesso modo.'],
   sun: ['Sole', 'Conta soprattutto il sole, la neve fresca quasi niente.'],
   snow: ['Neve fresca', 'Contano soprattutto i centimetri caduti nelle 24 ore prima delle 9, il sole poco.'],
+  ground: ['Neve a terra', 'Conta soprattutto la neve misurata adesso al suolo, il sole poco. La misura c’è quasi solo in Trentino e Alto Adige.'],
 };
 
 function openAdviser() {
@@ -367,7 +379,7 @@ function openAdviser() {
       if (result.hasChildNodes()) answer();
     }), el('p', { className: 'soft' }, `${PRIORITY_TEXT[priority][1]} Vento forte, pioggia, nebbia e gelo tolgono sempre punti.`));
   }
-  function dayRanking(ranked, chosen) {
+  function dayRanking(ranked, chosen, station) {
     const missing = chosen.filter((r) => !ranked.some((x) => x.id === r.id));
     return [
       el('h3', {}, `Classifica per ${when(ranked[0].day, ranked[0].ahead)}`),
@@ -375,7 +387,7 @@ function openAdviser() {
         const d = summarizeDay(forecastOf(x.id).hours, x.day);
         return el('li', {}, resortLink(x, `${i + 1}. `), `: ${verdict(x)}`,
           el('p', { className: 'soft' }, reasonsOf(x)),
-          el('p', { className: 'soft' }, `${num(d.tmin)}° / ${num(d.tmax)}° · sole ${num(d.sun, ' h')} · neve ${cm(d.snow.median)} · raffiche `, gustMark(x.gust), ' tra le 9 e le 16'));
+          el('p', { className: 'soft' }, `${num(d.tmin)}° / ${num(d.tmax)}° · sole ${num(d.sun, ' h')} · neve ${cm(d.snow.median)} · raffiche `, gustMark(x.gust), ' tra le 9 e le 16'), station(x.id));
       })),
       missing.length > 0 && el('p', { className: 'soft' }, `Senza dati per questo giorno: ${missing.map((r) => r.name).join(', ')}.`),
     ].filter(Boolean);
@@ -391,7 +403,19 @@ function openAdviser() {
   async function answer() {
     const mine = ++run;
     const chosen = resorts.filter((r, i) => boxes[i].checked);
-    const needed = chosen.filter((r) => !forecastOf(r.id));
+    const ground = priority === 'ground';
+    if (ground) {
+      result.replaceChildren(el('p', {}, 'Leggo la neve al suolo…'));
+      await ensureDepth(chosen);
+      if (mine !== run) return;
+    }
+    // Con "Neve a terra" chi non ha una misura resta fuori: nessun dato non vuol dire zero neve.
+    const usable = ground ? chosen.filter(depthOf) : chosen;
+    const unmeasured = chosen.filter((r) => !usable.includes(r));
+    const unmeasuredText = unmeasured.length > 0 && el('p', { className: 'soft', style: 'margin-top:12px' }, `Fuori classifica perché manca la neve misurata: ${unmeasured.map((r) => r.name).join(', ')}.`);
+    if (!usable.length) { result.replaceChildren(el('p', {}, 'Per i comprensori scelti non ho la neve misurata al suolo. Scegli un altro tasto in “Cosa conta di più?”, oppure una zona in Trentino o Alto Adige.')); return; }
+    const station = (id) => ground && el('p', { className: 'soft' }, depthText(usable.find((r) => r.id === id)));
+    const needed = usable.filter((r) => !forecastOf(r.id));
     if (needed.length) {
       result.replaceChildren(el('p', {}, `Scarico le previsioni di ${needed.length} ${needed.length === 1 ? 'comprensorio' : 'comprensori'}…`));
       try { await loadExtra(needed, 'top'); } catch (error) {
@@ -401,7 +425,7 @@ function openAdviser() {
       }
       if (mine !== run) return;
     }
-    const ranked = rankPlaces(chosen.map((r) => ({ id: r.id, ...forecastOf(r.id) })), nowSec(), priority).filter((x) => wanted === null || x.ahead === wanted);
+    const ranked = rankPlaces(usable.map((r) => ({ id: r.id, depth: depthOf(r)?.cm, ...forecastOf(r.id) })), nowSec(), priority).filter((x) => wanted === null || x.ahead === wanted);
     if (!ranked.length) { result.replaceChildren(el('p', {}, 'Dati insufficienti: premi “Aggiorna” e riprova.')); return; }
     const top = ranked[0];
     const good = top.score >= 20;
@@ -409,19 +433,20 @@ function openAdviser() {
     const days = [...new Set(ranked.map((x) => x.day))].sort((a, b) => a - b);
     result.replaceChildren(
       el('div', { className: 'winner' }, good ? 'La scelta migliore' : wanted === null ? 'Nessun giorno davvero buono. Il meno peggio è' : 'Giornata poco adatta ovunque. Il meno peggio è',
-        el('strong', {}, resortLink(top), `, ${when(top.day, top.ahead)}`), `Giudizio: ${verdict(top)}, `, reasonsOf(top), '.'),
-      ...(wanted !== null ? dayRanking(ranked, chosen) : [el('h3', {}, 'I giorni consigliati per comprensorio'),
+        el('strong', {}, resortLink(top), `, ${when(top.day, top.ahead)}`), `Giudizio: ${verdict(top)}, `, reasonsOf(top), '.', station(top.id) || ''),
+      ...(wanted !== null ? dayRanking(ranked, usable, station) : [el('h3', {}, 'I giorni consigliati per comprensorio'),
         el('ul', { className: 'list' }, places.map((id) => {
           const own = ranked.filter((x) => x.id === id);
           const fine = own.filter((x) => x.score >= 40).slice(0, 3);
-          return el('li', {}, resortLink(own[0]), (fine.length ? fine : own.slice(0, 1)).map((x) => el('p', { className: 'soft' }, `${when(x.day, x.ahead)}: ${verdict(x)}, `, reasonsOf(x))));
+          return el('li', {}, resortLink(own[0]), (fine.length ? fine : own.slice(0, 1)).map((x) => el('p', { className: 'soft' }, `${when(x.day, x.ahead)}: ${verdict(x)}, `, reasonsOf(x))), station(id));
         })),
         el('h3', {}, 'Il posto migliore giorno per giorno'),
         el('ul', { className: 'list' }, days.map((d) => {
           const x = ranked.find((y) => y.day === d);
           return el('li', {}, el('b', {}, when(d, x.ahead)), el('p', {}, resortLink(x)), el('p', { className: 'soft' }, `${verdict(x)}, `, reasonsOf(x)));
         }))]),
-      el('p', { className: 'soft', style: 'margin-top:12px' }, 'Valuta meteo e neve fresca in quota, tra le 9 e le 16. Non tiene conto di piste e impianti aperti, affollamento o rischio valanghe.'));
+      unmeasuredText || '',
+      el('p', { className: 'soft', style: 'margin-top:12px' }, (ground ? 'La neve a terra è quella misurata adesso, uguale per tutti i giorni: stazioni a quote diverse non sono del tutto confrontabili. Il meteo vale in quota, tra le 9 e le 16.' : 'Valuta meteo e neve fresca in quota, tra le 9 e le 16.') + ' Non tiene conto di piste e impianti aperti, affollamento o rischio valanghe.'));
     result.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   }
   open($('adviser'), 'Dove e quando sciare?', el('h3', {}, 'Quando vuoi sciare?'), dateBox, el('h3', {}, 'Cosa conta di più?'), priorityBox,
@@ -586,7 +611,7 @@ window.addEventListener('hashchange', async () => { await joinFromLink(); syncNo
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(console.error);
 
 const saved = await readCache();
-if (saved?.forecasts) state = saved;
+if (saved?.forecasts) { state = saved; depthTime = saved.time; }
 store.migrate(Boolean(saved || sync.code() || ['neve.preferiti', 'neve.ordine'].some((k) => localStorage.getItem(k) !== null)));
 render();
 dropOldExtra();

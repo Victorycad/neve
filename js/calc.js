@@ -135,10 +135,12 @@ export const PRIORITIES = {
   balanced: { sun: 50, snow: 40 },
   sun: { sun: 80, snow: 10 },
   snow: { sun: 10, snow: 80 },
+  ground: { sun: 10, snow: 0, ground: 80 }, // neve misurata al suolo, in cm: vedi depth
 };
+const DEEP = 150; // cm al suolo che valgono il massimo
 
 // Punteggio delle ore 9-16: sole e neve fresca alzano, vento, pioggia, nebbia e gelo abbassano.
-export function scoreDay(hours, day, { withSnow = true, priority = 'balanced' } = {}) {
+export function scoreDay(hours, day, { withSnow = true, priority = 'balanced', depth = 0 } = {}) {
   const list = hours.filter((h) => h.day === day && isSkiHour(h));
   if (list.length < 8) return null;
   const col = (name) => list.map((h) => h.v[name]);
@@ -156,19 +158,20 @@ export function scoreDay(hours, day, { withSnow = true, priority = 'balanced' } 
   const feels = minOf(col('apparent_temperature')) ?? 0;
 
   const weight = PRIORITIES[priority];
-  let score = Math.min(clearSun / 7, 1) * weight.sun + (Math.min(fresh, 30) / 30) * weight.snow;
+  let score = Math.min(clearSun / 7, 1) * weight.sun + (Math.min(fresh, 30) / 30) * weight.snow
+    + (Math.min(depth, DEEP) / DEEP) * (weight.ground ?? 0);
   score -= windPenalty(gust);
   score -= Math.min(rain * 5, 30);
   if (visibility !== null && visibility < 2000) score -= 20 * (1 - visibility / 2000);
   score -= Math.min(Math.max(-20 - feels, 0) * 2, 20);
 
-  const reasons = [];
+  const reasons = weight.ground ? [`${depth} cm a terra`] : [];
   if (clearSun >= 5) reasons.push('tanto sole');
   else if (sunHours >= 3 && clearSun < sunHours * 0.75) reasons.push('sole velato');
   else if (sunHours >= 3) reasons.push('un po’ di sole');
   else if (values(col('sunshine_duration')).length) reasons.push('poco sole');
   if (fresh >= 5) reasons.push(`${Math.round(fresh)} cm freschi`);
-  else if (snow !== null && snow < 1 && score < 40) reasons.push('niente neve fresca');
+  else if (weight.snow && snow !== null && snow < 1 && score < 40) reasons.push('niente neve fresca');
   if (level) {
     const risk = { ok: '', warn: ' (qualche impianto può chiudere)', stop: ' (impianti a rischio chiusura)' }[level];
     reasons.push(gust <= 30 ? 'poco vento' : `raffiche a ${Math.round(gust)} km/h${risk}`);
@@ -191,13 +194,14 @@ export function bestDay(hours, days, now) {
 
 export const today = (offset, now) => Math.floor((now + offset) / 86400);
 
-// Confronta ogni comprensorio in ogni giorno. places: [{ id, offset, hours }] con le ore della cima.
+// Confronta ogni comprensorio in ogni giorno. places: [{ id, offset, hours, depth }] con le ore della cima.
+// depth (cm al suolo) serve solo con la priorità 'ground'.
 export function rankPlaces(places, now, priority = 'balanced') {
-  const all = places.flatMap(({ id, offset, hours }) => {
+  const all = places.flatMap(({ id, offset, hours, depth }) => {
     const first = today(offset, now);
     return Array.from({ length: 7 }, (_, i) => first + i)
       .filter((day) => hours.some((h) => h.day === day && h.hour === LAST_START && h.t > now))
-      .map((day) => scoreDay(hours, day, { priority }))
+      .map((day) => scoreDay(hours, day, { priority, depth }))
       .filter(Boolean)
       .map((s) => ({ id, ahead: s.day - first, ...s }));
   });

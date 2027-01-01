@@ -6,7 +6,7 @@ Aggiornato: 1 gennaio 2027. Pagina online: https://victorycad.github.io/neve/
 
 - Schede con meteo e neve a 7 giorni dei preferiti, da quattro gruppi di modelli; dettaglio ora per ora in basso e in alto.
 - Catalogo di 201 comprensori in 11 zone, con ricerca e preferiti a stella. Chi apre la pagina per la prima volta sceglie i suoi.
-- "Dove e quando sciare?" tra i preferiti o in una zona intera, per un giorno preciso o per la settimana. Con "Cosa conta di più?" si sceglie tra Equilibrato, Sole e Neve fresca (pesi in `js/calc.js`, `PRIORITIES`).
+- "Dove e quando sciare?" tra i preferiti o in una zona intera, per un giorno preciso o per la settimana. Con "Cosa conta di più?" si sceglie tra Equilibrato, Sole, Neve fresca e Neve a terra (pesi in `js/calc.js`, `PRIORITIES`).
 - Giudizio sul vento: raffiche massime tra le 9 e le 16 colorate in verde (sotto 40 km/h), arancione (40–59) e rosso (da 60), in schede, ora per ora e consigli. Con il rosso il giorno è sempre "sconsigliato". Fonti e limiti nel documento di progetto.
 - "Sconsigliato" solo per un ostacolo vero, scritto accanto; le giornate grigie ma sciabili sono "così così", con i motivi (poco sole, niente neve fresca).
 - Skipass Dolomiti Superski: etichetta su schede, catalogo e dettaglio (31 comprensori inclusi, 11 convenzionati con 5 giornate per chi ha lo stagionale). Filtro nel catalogo e voci "Dolomiti Superski" e "Convenzionati Superski" in "Dove?". Elenchi in `js/resorts.js` (`PASSES`).
@@ -33,7 +33,7 @@ Aggiornato: 1 gennaio 2027. Pagina online: https://victorycad.github.io/neve/
 - Il catalogo non sa se un comprensorio o un impianto è aperto quest'anno.
 - Parcheggi da OpenStreetMap: tariffe e posti spesso mancano; 11 comprensori non hanno parcheggi noti e portano alla partenza più bassa degli impianti.
 - Le soglie del vento sono indicative: ogni impianto ha il suo regolamento, e contano anche direzione ed esposizione. Le fonti non dicono se parlano di vento medio o raffiche.
-- Neve al suolo assente fuori da Trentino e Alto Adige.
+- Neve al suolo quasi assente fuori da Trentino e Alto Adige: la misura c'è per 41 comprensori su 201, gli altri restano fuori dalla classifica "Neve a terra". Manca una fonte aperta per le altre regioni.
 - Il servizio meteo gratuito ha limiti al minuto, all'ora e al giorno per connessione (600, 5.000, 10.000). Un comprensorio pesa circa 9 (stima): cercare in più zone grandi nello stesso minuto può ancora superarli. Nelle prove ripetute usare dati simulati.
 - Senza rete, "In basso" si vede solo se è stato aperto nelle ultime 2 ore.
 - Un codice di sincronizzazione non si può revocare dalla pagina.
