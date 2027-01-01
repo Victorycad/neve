@@ -80,6 +80,13 @@ test('punteggio: raffiche, freddo e pioggia abbassano, neve fresca alza', () => 
   assert.equal(s({ wind_gusts_10m: 50, apparent_temperature: -20 }), base);
 });
 
+test('le raffiche del consiglio riguardano solo le ore di sci', () => {
+  const gusts = Array.from({ length: 24 }, (_, i) => (i < 9 ? 90 : 20));
+  const s = scoreDay(mergeHours(raw(24, weather(24, { wind_gusts_10m: gusts }))).hours, 0);
+  assert.equal(s.gust, 20);
+  assert.ok(s.reasons.includes('poco vento'));
+});
+
 test('giorno migliore: esclude oggi da metà mattina in poi', () => {
   const sun = [...fill(24, 3600), ...fill(24, 600)];
   const { hours } = mergeHours(raw(48, weather(48, { sunshine_duration: sun })));

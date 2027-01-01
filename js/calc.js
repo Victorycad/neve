@@ -141,7 +141,7 @@ export function scoreDay(hours, day, { withSnow = true } = {}) {
   if (rain >= 1) reasons.push('pioggia');
   if (visibility !== null && visibility < 2000) reasons.push('visibilità scarsa');
   if (feels < -20) reasons.push(`percepiti ${Math.round(feels)}°`);
-  return { day, score, reasons };
+  return { day, score, reasons, gust: maxOf(col('wind_gusts_10m')) };
 }
 
 export function bestDay(hours, days, now) {

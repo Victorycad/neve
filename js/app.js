@@ -203,6 +203,32 @@ function openAdviser() {
   const all = el('input', { type: 'checkbox', onchange: () => { boxes.forEach((b) => { b.checked = all.checked; }); sync(); } });
   const ask = el('button', { type: 'button', className: 'primary', onclick: answer }, 'Dimmi dove e quando');
   const result = el('div', { 'aria-live': 'polite' });
+  const rankOf = (list) => rankPlaces(list.map((r) => ({ id: r.id, ...state.forecasts[r.id].top })), nowSec());
+  // Giorni proponibili: oggi sparisce da metà mattina, come nei consigli.
+  const dates = [...new Map(rankOf(resorts).map((x) => [x.ahead, x.day]))].sort((a, b) => a[0] - b[0]);
+  let wanted = null; // null = qualsiasi giorno, altrimenti quanti giorni da oggi
+  const dateBox = el('div');
+  function drawDates() {
+    const label = (ahead, day) => `${ahead === 0 ? 'oggi' : ahead === 1 ? 'domani' : dayName(day)} ${dayDate(day).getUTCDate()}`;
+    dateBox.replaceChildren(segment([[null, 'Qualsiasi giorno'], ...dates.map(([ahead, day]) => [ahead, label(ahead, day)])], wanted, (v) => {
+      wanted = v;
+      drawDates();
+      if (result.hasChildNodes()) answer();
+    }));
+  }
+  function dayRanking(ranked, chosen, nameOf) {
+    const missing = chosen.filter((r) => !ranked.some((x) => x.id === r.id));
+    return [
+      el('h3', {}, `Classifica per ${when(ranked[0].day, ranked[0].ahead)}`),
+      el('ol', { className: 'list' }, ranked.map((x, i) => {
+        const d = summarizeDay(state.forecasts[x.id].top.hours, x.day);
+        return el('li', {}, el('b', {}, `${i + 1}. ${nameOf(x.id)}`), `: ${verdict(x.score)}`,
+          el('p', { className: 'soft' }, reasonsOf(x)),
+          el('p', { className: 'soft' }, `${num(d.tmin)}° / ${num(d.tmax)}° · sole ${num(d.sun, ' h')} · neve ${cm(d.snow.median)} · raffiche ${num(x.gust, ' km/h')} tra le 9 e le 16`));
+      })),
+      missing.length > 0 && el('p', { className: 'soft' }, `Senza dati per questo giorno: ${missing.map((r) => r.name).join(', ')}.`),
+    ].filter(Boolean);
+  }
   function sync() {
     const n = boxes.filter((b) => b.checked).length;
     all.checked = n === boxes.length;
@@ -213,16 +239,16 @@ function openAdviser() {
   function answer() {
     const chosen = resorts.filter((r) => boxes.some((b) => b.checked && b.value === r.id));
     const nameOf = (id) => chosen.find((r) => r.id === id).name;
-    const ranked = rankPlaces(chosen.map((r) => ({ id: r.id, ...state.forecasts[r.id].top })), nowSec());
+    const ranked = rankOf(chosen).filter((x) => wanted === null || x.ahead === wanted);
     if (!ranked.length) { result.replaceChildren(el('p', {}, 'Dati insufficienti: premi “Aggiorna” e riprova.')); return; }
     const top = ranked[0];
     const good = verdict(top.score) !== 'sconsigliato';
     const places = [...new Set(ranked.map((x) => x.id))];
     const days = [...new Set(ranked.map((x) => x.day))].sort((a, b) => a - b);
     result.replaceChildren(
-      el('div', { className: 'winner' }, good ? 'La scelta migliore' : 'Nessun giorno davvero buono. Il meno peggio è',
+      el('div', { className: 'winner' }, good ? 'La scelta migliore' : wanted === null ? 'Nessun giorno davvero buono. Il meno peggio è' : 'Giornata poco adatta ovunque. Il meno peggio è',
         el('strong', {}, `${nameOf(top.id)}, ${when(top.day, top.ahead)}`), `Giudizio: ${verdict(top.score)}, ${reasonsOf(top)}.`),
-      el('h3', {}, 'I giorni consigliati per comprensorio'),
+      ...(wanted !== null ? dayRanking(ranked, chosen, nameOf) : [el('h3', {}, 'I giorni consigliati per comprensorio'),
       el('ul', { className: 'list' }, places.map((id) => {
         const mine = ranked.filter((x) => x.id === id);
         const fine = mine.filter((x) => x.score >= 40).slice(0, 3);
@@ -232,13 +258,14 @@ function openAdviser() {
       el('ul', { className: 'list' }, days.map((d) => {
         const x = ranked.find((y) => y.day === d);
         return el('li', {}, el('b', {}, when(d, x.ahead)), el('p', {}, nameOf(x.id)), el('p', { className: 'soft' }, `${verdict(x.score)}, ${reasonsOf(x)}`));
-      })),
+      }))]),
       el('p', { className: 'soft', style: 'margin-top:12px' }, 'Valuta meteo e neve fresca in quota, tra le 9 e le 16. Non tiene conto di piste e impianti aperti, affollamento o rischio valanghe.'));
     result.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   }
   open($('adviser'), 'Dove e quando sciare?',
-    el('p', {}, 'Scegli i comprensori da confrontare nei prossimi 7 giorni.'),
+    el('h3', {}, 'Quando vuoi sciare?'), dateBox, el('h3', {}, 'Dove?'),
     el('div', { className: 'checks' }, el('label', {}, all, el('b', {}, 'Seleziona tutti')), resorts.map((r, i) => el('label', {}, boxes[i], r.name))), ask, result);
+  drawDates();
   sync();
 }
 

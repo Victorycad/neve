@@ -19,7 +19,7 @@ L'ordine iniziale è per neve in arrivo; si può passare a "meteo migliore" o "n
 
 **Dettaglio** (click sulla scheda). Ora per ora, con scelta tra paese e cima: cielo, temperatura reale e percepita, pioggia, neve, vento e raffiche, nuvolosità, umidità, visibilità, zero termico, indice UV. Inoltre alba e tramonto, valori dei singoli modelli, link al sito del comprensorio e al bollettino valanghe.
 
-**Dove e quando sciare?** (aggiunta chiesta dall'utente durante la costruzione). Si selezionano i comprensori, con "Seleziona tutti". La pagina confronta ogni comprensorio in ognuno dei 7 giorni e risponde con: la scelta migliore (dove e quale giorno), i giorni consigliati per ogni comprensorio selezionato e il posto migliore giorno per giorno, sempre con il motivo. Oltre i 3 giorni segnala che è una tendenza.
+**Dove e quando sciare?** (aggiunta chiesta dall'utente durante la costruzione). Si selezionano i comprensori, con "Seleziona tutti". La pagina confronta ogni comprensorio in ognuno dei 7 giorni e risponde con: la scelta migliore (dove e quale giorno), i giorni consigliati per ogni comprensorio selezionato e il posto migliore giorno per giorno, sempre con il motivo. Si può scegliere una data precisa: in quel caso la risposta riguarda solo quel giorno, con la classifica di tutti i comprensori selezionati. Oltre i 3 giorni segnala che è una tendenza.
 
 **Aggiungi e togli.** "+ Aggiungi": si cerca il nome, si sceglie la località, si indica la quota della cima. La quota del paese arriva dalla ricerca. Ogni scheda si può togliere; "Ripristina" riporta la lista di base.
 
