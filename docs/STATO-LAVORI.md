@@ -14,7 +14,7 @@ Aggiornato: 1 gennaio 2027. Pagina online: https://victorycad.github.io/neve/
 
 ## Da fare
 
-- Sincronizzazione automatica dei preferiti tra telefono e Mac (scelta dall'utente il 1 gennaio 2027). Proposta: archivio gratuito su Cloudflare con codice personale. In attesa dell'account Cloudflare dell'utente.
+- Sincronizzazione automatica dei preferiti tra telefono e Mac: sospesa il 1 gennaio 2027. Richiede che l'utente autorizzi il proprio account Cloudflare (già creato) e l'utente non vuole fare passaggi. Nulla è stato creato su Cloudflare. Nel frattempo i comprensori da vedere su tutti i dispositivi si aggiungono a `js/resorts.js` su richiesta.
 - Prova su un telefono vero.
 - Tarare il punteggio di "Dove e quando sciare?" sui gusti dell'utente.
 
