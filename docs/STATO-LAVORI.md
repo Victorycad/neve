@@ -11,6 +11,7 @@ Aggiornato: 1 gennaio 2027. Pagina online: https://victorycad.github.io/neve/
 - Sincronizzazione con codice personale: programma `neve` su Cloudflare Workers e database D1 `neve` (UE), piano gratuito. Codice in `server/`, indirizzo in `js/sync.js`. Il codice personale non va mai scritto in questi file, che sono pubblici. Il tasto mostra "Sincronizzato ✓" quando il dispositivo è collegato e "Sincronizza" quando non lo è o lo scambio non riesce.
 - Neve misurata al suolo per Trentino e Alto Adige. Uso senza rete. Firma in alto a sinistra.
 - Test automatici (`node --test`) e prove in Chrome a misura di Mac e telefono.
+- Cartella del progetto spostata dalla Scrivania al disco esterno T9, volume `Progetti`: `/Volumes/Progetti/Claude/Neve`. Per lavorarci il disco deve essere collegato.
 
 ## Aggiornare catalogo e parcheggi
 
