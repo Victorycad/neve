@@ -1,0 +1,103 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { median, mergeHours, windowTotal, reliability, summarizeDay, scoreDay, bestDay } from '../js/calc.js';
+
+const H = 3600;
+// Crea una risposta finta di Open-Meteo: series = { variabile_modello: valori }
+const raw = (n, series) => ({ utc_offset_seconds: 0, hourly: { time: Array.from({ length: n }, (_, i) => i * H), ...series } });
+const fill = (n, v) => Array(n).fill(v);
+
+test('mediana: ignora i mancanti e non inventa zeri', () => {
+  assert.equal(median([3, null, 1, 2]), 2);
+  assert.equal(median([1, 3]), 2);
+  assert.equal(median([null, undefined]), null);
+});
+
+test('CH1 e CH2 contano come un solo modello, CH1 ha la precedenza', () => {
+  const { hours } = mergeHours(raw(2, {
+    temperature_2m_meteoswiss_icon_ch1: [10, null],
+    temperature_2m_meteoswiss_icon_ch2: [0, 4],
+    temperature_2m_ecmwf_ifs: [20, 6],
+  }));
+  assert.equal(hours[0].v.temperature_2m, 15);
+  assert.equal(hours[1].v.temperature_2m, 5);
+});
+
+test('best_match si usa solo se mancano tutti gli altri', () => {
+  const { hours } = mergeHours(raw(2, { uv_index_best_match: [3, null], rain_ecmwf_ifs: [1, 1], rain_best_match: [9, 9] }));
+  assert.equal(hours[0].v.uv_index, 3);
+  assert.equal(hours[1].v.uv_index, null);
+  assert.equal(hours[0].v.rain, 1);
+});
+
+test('totale: un modello che finisce prima è escluso, non vale zero', () => {
+  const { hours } = mergeHours(raw(5, {
+    snowfall_icon_d2: [0, 5, 5, null, null],
+    snowfall_ecmwf_ifs: fill(5, 1),
+    snowfall_italia_meteo_arpae_icon_2i: fill(5, 2),
+  }));
+  const t = windowTotal(hours, 0, 4 * H, 'snowfall');
+  assert.deepEqual([t.median, t.min, t.max, t.count], [6, 4, 8, 2]);
+});
+
+test('totale: senza dati completi è null', () => {
+  const { hours } = mergeHours(raw(3, { snowfall_ecmwf_ifs: [1, null, 1] }));
+  assert.equal(windowTotal(hours, 0, 2 * H, 'snowfall').median, null);
+  assert.equal(windowTotal(hours, 0, 9 * H, 'snowfall').median, null);
+});
+
+test('affidabilità: soglie del progetto', () => {
+  const r = (median, min, max, count = 4) => reliability({ median, min, max, count });
+  assert.equal(r(2, 0, 3), 'alta');
+  assert.equal(r(20, 17, 23), 'alta');
+  assert.equal(r(15, 11, 21), 'media');
+  assert.equal(r(20, 10, 40), 'bassa');
+  assert.equal(r(5, 5, 5, 1), 'tendenza');
+  assert.equal(r(null, null, null, 0), null);
+});
+
+const weather = (n, over = {}) => Object.fromEntries(Object.entries({
+  temperature_2m: -5, apparent_temperature: -8, rain: 0, snowfall: 0, weather_code: 0, cloud_cover: 0,
+  sunshine_duration: 3600, wind_gusts_10m: 10, wind_speed_10m: 5, visibility: 20000, ...over,
+}).map(([k, v]) => [k + '_ecmwf_ifs', Array.isArray(v) ? v : fill(n, v)]));
+
+test('riassunto del giorno', () => {
+  const temps = Array.from({ length: 24 }, (_, i) => i - 20);
+  const { hours } = mergeHours(raw(24, weather(24, { temperature_2m: temps, snowfall: 0.5, weather_code: 73 })));
+  const d = summarizeDay(hours, 0);
+  assert.deepEqual([d.tmin, d.tmax, d.snow.median, d.code], [-20, 3, 12, 73]);
+  assert.equal(summarizeDay(hours, 5), null);
+});
+
+test('punteggio: raffiche, freddo e pioggia abbassano, neve fresca alza', () => {
+  const s = (over) => scoreDay(mergeHours(raw(48, weather(48, over))).hours, 1).score;
+  const base = s({});
+  assert.ok(s({ wind_gusts_10m: 90 }) < base);
+  assert.ok(s({ apparent_temperature: -30 }) < base);
+  assert.ok(s({ rain: 2 }) < base);
+  assert.ok(s({ visibility: 300 }) < base);
+  assert.ok(s({ snowfall: 1 }) > base);
+  assert.equal(s({ wind_gusts_10m: 50, apparent_temperature: -20 }), base);
+});
+
+test('giorno migliore: esclude oggi da metà mattina in poi', () => {
+  const sun = [...fill(24, 3600), ...fill(24, 600)];
+  const { hours } = mergeHours(raw(48, weather(48, { sunshine_duration: sun })));
+  assert.equal(bestDay(hours, [0, 1], 8 * H).day, 0);
+  assert.equal(bestDay(hours, [0, 1], 13 * H).day, 1);
+});
+
+test('dove e quando: ordina località e giorni insieme, a parità vince il più vicino', async () => {
+  const { rankPlaces, verdict } = await import('../js/calc.js');
+  const place = (id, over) => ({ id, offset: 0, hours: mergeHours(raw(48, weather(48, over))).hours });
+  const ranked = rankPlaces([
+    place('vento', { wind_gusts_10m: 95 }),
+    place('sole', {}),
+    place('nuvolo', { sunshine_duration: [...fill(24, 0), ...fill(24, 1800)] }),
+  ], 8 * H);
+  assert.deepEqual([ranked[0].id, ranked[0].ahead], ['sole', 0]);
+  assert.equal(ranked.length, 6);
+  assert.equal(ranked.at(-1).id, 'nuvolo');
+  assert.equal(verdict(ranked[0].score), 'buono');
+  assert.deepEqual(rankPlaces([], 0), []);
+});

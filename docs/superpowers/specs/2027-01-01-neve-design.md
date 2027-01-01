@@ -1,0 +1,89 @@
+# Neve: progetto
+
+Data: 1 gennaio 2027. Stato: approvato il 1 gennaio 2027.
+
+## Scopo
+
+Una pagina personale che con un click mostra meteo e neve sui comprensori preferiti, per capire dove e quando andare a sciare o fare snowboard. Si usa su Mac e telefono.
+
+## Cosa si vede
+
+**Elenco.** Una scheda per comprensorio, con:
+
+- meteo di oggi: cielo, temperatura minima e massima, temperatura percepita, vento e raffiche, pioggia, ore di sole;
+- neve prevista nelle prossime 48 ore e in 3 giorni, con intervallo tra i modelli e affidabilità;
+- striscia dei 7 giorni: cielo, temperature, neve, pioggia, vento;
+- giorno migliore evidenziato.
+
+L'ordine iniziale è per neve in arrivo; si può passare a "meteo migliore" o "nome".
+
+**Dettaglio** (click sulla scheda). Ora per ora, con scelta tra paese e cima: cielo, temperatura reale e percepita, pioggia, neve, vento e raffiche, nuvolosità, umidità, visibilità, zero termico, indice UV. Inoltre alba e tramonto, valori dei singoli modelli, link al sito del comprensorio e al bollettino valanghe.
+
+**Dove e quando sciare?** (aggiunta chiesta dall'utente durante la costruzione). Si selezionano i comprensori, con "Seleziona tutti". La pagina confronta ogni comprensorio in ognuno dei 7 giorni e risponde con: la scelta migliore (dove e quale giorno), i giorni consigliati per ogni comprensorio selezionato e il posto migliore giorno per giorno, sempre con il motivo. Oltre i 3 giorni segnala che è una tendenza.
+
+**Aggiungi e togli.** "+ Aggiungi": si cerca il nome, si sceglie la località, si indica la quota della cima. La quota del paese arriva dalla ricerca. Ogni scheda si può togliere; "Ripristina" riporta la lista di base.
+
+## Comprensori di base
+
+1. Bellamonte – Moena (Alpe Lusia), scheda unica
+2. Passo San Pellegrino
+3. Obereggen
+4. Alpe Cermis
+5. Tre Cime (zona Sesto / Monte Elmo)
+6. Cervinia
+7. Zermatt
+8. Plan de Corones
+9. Madonna di Campiglio
+
+Coordinate e quote sono verificate su OpenStreetMap.
+
+## Dati
+
+Fonte: Open-Meteo, gratuito per uso non commerciale, senza registrazione.
+
+| Modello | Uso |
+|---|---|
+| MeteoSvizzera ICON-CH1 | circa 1,5 giorni |
+| MeteoSvizzera ICON-CH2 | circa 5 giorni |
+| ItaliaMeteo ICON-2I | circa 3 giorni |
+| DWD ICON-D2 | circa 2 giorni |
+| ECMWF IFS | tutti i 7 giorni |
+
+Regole:
+
+- CH1 e CH2 contano come un solo modello: CH1 finché disponibile, poi CH2.
+- Per ogni ora si usa la mediana dei modelli disponibili. Per il simbolo del cielo si usa il modello più dettagliato disponibile, nell'ordine della tabella.
+- I totali (neve, pioggia) sono la mediana dei totali dei singoli modelli che coprono tutto il periodo.
+- L'intervallo della neve va dal totale più basso al più alto tra i modelli che coprono tutto il periodo.
+- Un dato che un modello non fornisce si prende dagli altri. Se manca in tutti, si usa il valore `best_match` di Open-Meteo; se manca anche lì, si mostra "n.d.", mai zero.
+- Affidabilità della neve: ALTA se la differenza tra i modelli è al massimo 3 cm o il 30% della mediana; MEDIA fino a 10 cm o al 70%; BASSA oltre. Con un solo modello si scrive "tendenza".
+- Giorno migliore: punteggio sulle ore 9-16 in cima. Premia sole e neve fresca delle 24 ore precedenti; dalle 11 in poi non propone più il giorno corrente; penalizza raffiche oltre 50 km/h, pioggia, scarsa visibilità e freddo percepito sotto -20 °C. È un'indicazione, con il motivo scritto accanto.
+
+**Neve al suolo.** Dati misurati leggibili dalla pagina: Meteotrentino (Trentino) e Provincia di Bolzano (Alto Adige). Lo SLF svizzero non consente la lettura diretta dal browser e per la Valle d'Aosta non c'è una fonte aperta trovata: per Cervinia e Zermatt resta il link ufficiale. Il dato riporta stazione, quota e data; oltre 7 giorni non viene mostrato.
+
+## Approcci considerati
+
+- **Pagina su GitHub Pages (scelta).** Gratis e uguale su Mac e telefono; è visibile a chi ha l'indirizzo.
+- **File sul Mac.** Privato e semplice, ma scomodo dal telefono.
+- **App per telefono.** Molto più lavoro senza vantaggi per questo uso.
+
+## Vincoli e decisioni tecniche
+
+- HTML, CSS e JavaScript semplici, senza programmi da installare né server.
+- Repository GitHub pubblico; nessuna password, chiave o dato personale nei file.
+- Preferiti salvati nel browser: le modifiche fatte sul telefono non passano al Mac. Le aggiunte valide per entrambi vanno nella lista di base.
+- Testi in italiano, leggibile su telefono, tema chiaro e scuro.
+- Icona per la schermata Home del telefono.
+- Aggiornamento all'apertura e con un pulsante. Ora dell'ultimo aggiornamento sempre visibile.
+- Senza rete si mostrano gli ultimi dati salvati, con la loro ora. Se un modello non risponde, la pagina funziona con gli altri e lo segnala.
+
+## Fuori dal progetto
+
+Piste e impianti aperti, webcam, notifiche, account, valutazione del rischio valanghe.
+
+## Come si verifica
+
+- Test automatici sui calcoli: mediana, intervallo, dati mancanti, affidabilità, giorno migliore.
+- Confronto di alcuni valori con la risposta diretta di Open-Meteo.
+- Prova di aggiunta, rimozione, ripristino e assenza di rete.
+- Controllo a dimensioni Mac e telefono.

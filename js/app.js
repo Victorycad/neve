@@ -1,0 +1,297 @@
+import { MODELS, windowTotal, reliability, summarizeDay, scoreDay, bestDay, rankPlaces, verdict, today } from './calc.js';
+import { AVALANCHE_DEFAULT } from './resorts.js';
+import { createStore } from './store.js';
+import { loadForecasts, loadSnowDepth, missingModels, searchPlaces } from './data.js';
+
+const $ = (id) => document.getElementById(id);
+const store = createStore(localStorage);
+const CACHE = 'neve-dati';
+const CACHE_KEY = new URL('dati-salvati.json', location.href).href;
+const FRESH = 30 * 60; // secondi: sotto questa età non si riscarica all'apertura
+const ND = 'n.d.';
+let state = { time: null, forecasts: {}, depth: {} };
+let problem = '';
+let loading = null;
+
+// Crea elementi con testo sicuro (mai HTML da fonti esterne).
+function el(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  for (const [k, v] of Object.entries(props)) if (k.startsWith('aria-')) node.setAttribute(k, v);
+  node.append(...children.flat().filter((c) => c !== null && c !== undefined && c !== false));
+  return node;
+}
+
+const nowSec = () => Math.floor(Date.now() / 1000);
+const num = (x, unit = '', digits = 0) => (x === null || x === undefined ? ND : `${x.toFixed(digits).replace(/^-(0(\.0+)?)$/, '$1').replace('.', ',')}${unit}`);
+const cm = (x) => (x === null ? ND : x > 0 && x < 0.5 ? '<1 cm' : `${Math.round(x)} cm`);
+const dayDate = (day) => new Date(day * 864e5);
+const dayName = (day, style = 'short') => new Intl.DateTimeFormat('it', { weekday: style, timeZone: 'UTC' }).format(dayDate(day));
+const fullDay = (day) => new Intl.DateTimeFormat('it', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(dayDate(day));
+const when = (day, ahead) => (ahead === 0 ? 'oggi' : ahead === 1 ? 'domani' : fullDay(day));
+const clock = (t, offset) => (t ? new Date((t + offset) * 1000).toISOString().slice(11, 16) : ND);
+
+function sky(code) {
+  if (code === null || code === undefined) return ['–', 'cielo n.d.'];
+  if (code === 0) return ['☀️', 'sereno'];
+  if (code === 1) return ['🌤️', 'quasi sereno'];
+  if (code === 2) return ['⛅', 'in parte nuvoloso'];
+  if (code === 3) return ['☁️', 'coperto'];
+  if (code <= 48) return ['🌫️', 'nebbia'];
+  if (code >= 95) return ['⛈️', 'temporale'];
+  if ((code >= 71 && code <= 77) || code === 85 || code === 86) return ['🌨️', 'neve'];
+  if ([56, 57, 66, 67].includes(code)) return ['🌧️', 'pioggia gelata'];
+  return ['🌧️', 'pioggia'];
+}
+const skyIcon = (code) => el('span', { className: 'sky', role: 'img', 'aria-label': sky(code)[1], title: sky(code)[1] }, sky(code)[0]);
+
+const loaded = () => store.list().filter((r) => state.forecasts[r.id]);
+function daysOf(f) { const first = today(f.offset, nowSec()); return Array.from({ length: 7 }, (_, i) => first + i); }
+const snowIn = (f, hours) => windowTotal(f.hours, nowSec(), nowSec() + hours * 3600, 'snowfall');
+function weatherScore(f) {
+  const s = daysOf(f).slice(0, 3).map((d) => scoreDay(f.hours, d, { withSnow: false })?.score).filter(Number.isFinite);
+  return s.length ? s.reduce((a, b) => a + b) / s.length : -Infinity;
+}
+
+function snowText(total) {
+  if (!total.count) return ND;
+  const range = total.count > 1 && Math.round(total.min) !== Math.round(total.max) ? ` (da ${Math.round(total.min)} a ${Math.round(total.max)})` : '';
+  return `${cm(total.median)}${range}`;
+}
+
+function depthText(r) {
+  if (!r.station) return null;
+  const d = state.depth[r.station.source]?.[r.station.code];
+  const where = `${r.station.name}, ${r.station.alt} m${r.station.near ? ', stazione vicina' : ''}`;
+  if (!d) return `Neve al suolo: n.d. (${where})`;
+  const date = new Intl.DateTimeFormat('it', { day: 'numeric', month: 'short', ...(d.hasTime && { hour: '2-digit', minute: '2-digit' }), timeZone: d.hasTime ? 'Europe/Rome' : undefined }).format(d.when);
+  return `Neve al suolo: ${d.cm} cm (${where}; ${date})`;
+}
+
+function card(r) {
+  const f = state.forecasts[r.id]?.top;
+  if (!f) {
+    return el('article', { className: 'card' }, el('h2', {}, r.name), el('p', { className: 'soft' }, loading ? 'Carico…' : 'Previsioni non disponibili.'),
+      el('button', { type: 'button', onclick: () => removeResort(r) }, 'Togli'));
+  }
+  const days = daysOf(f);
+  const t = summarizeDay(f.hours, days[0]);
+  const best = bestDay(f.hours, days, nowSec());
+  const s48 = snowIn(f, 48);
+  return el('article', { className: 'card' },
+    el('div', {}, el('h2', {}, r.name), el('p', { className: 'soft' }, `In quota: ${r.top.name}, ${r.top.alt} m`)),
+    t && el('div', { className: 'now' }, skyIcon(t.code), el('div', {},
+      el('strong', {}, `${num(t.tmin)}° / ${num(t.tmax)}°`), ` oggi, ${sky(t.code)[1]}`,
+      el('p', { className: 'soft' }, `Percepita fino a ${num(t.feels, '°')} · vento ${num(t.wind, ' km/h')}, raffiche ${num(t.gust)}`),
+      el('p', { className: 'soft' }, `Sole ${num(t.sun, ' h')} · pioggia ${num(t.rain.median, ' mm', 1)}`))),
+    el('div', { className: 'snow' },
+      el('p', {}, el('b', {}, cm(s48.median)), ' di neve in 48 ore', s48.count > 1 && Math.round(s48.min) !== Math.round(s48.max) ? ` (da ${Math.round(s48.min)} a ${Math.round(s48.max)})` : ''),
+      el('p', { className: 'soft' }, `In 3 giorni: ${snowText(snowIn(f, 72))} · affidabilità neve: ${reliability(s48) ?? ND}`),
+      depthText(r) && el('p', { className: 'soft' }, depthText(r))),
+    el('div', { className: 'days' }, days.map((d) => {
+      const s = summarizeDay(f.hours, d);
+      return el('div', { className: d === best?.day ? 'best' : '' }, el('span', {}, dayName(d)), skyIcon(s?.code),
+        el('span', {}, `${num(s?.tmax)}°`), el('span', { className: 'soft' }, `${num(s?.tmin)}°`),
+        el('span', { className: 'cm' }, !s?.snow.count ? ND : s.snow.median < 0.5 ? '–' : cm(s.snow.median)),
+        el('span', { title: 'pioggia' }, s?.rain.median >= 0.5 ? `${Math.round(s.rain.median)} mm` : '\u00a0'),
+        el('span', { className: 'soft', title: 'raffiche massime in km/h' }, num(s?.gust)));
+    })),
+    el('p', { className: 'soft legend' }, 'Per giorno: massima, minima, neve, pioggia, raffiche in km/h'),
+    best && el('p', {}, `★ Giorno migliore: ${when(best.day, best.day - days[0])}`, best.reasons.length ? ` (${best.reasons.join(', ')})` : ''),
+    el('button', { type: 'button', onclick: () => openDetail(r) }, 'Ora per ora'));
+}
+
+function render() {
+  const list = store.list();
+  const value = {
+    snow: (r) => -(state.forecasts[r.id] ? snowIn(state.forecasts[r.id].top, 72).median ?? -1 : -2),
+    weather: (r) => -(state.forecasts[r.id] ? weatherScore(state.forecasts[r.id].top) : -Infinity),
+  }[$('sort').value];
+  list.sort((a, b) => (value ? (value(a) - value(b)) || 0 : 0) || a.name.localeCompare(b.name, 'it'));
+  $('cards').replaceChildren(...(list.length ? list.map(card) : [el('p', {}, 'Nessun comprensorio. Premi “+ Aggiungi” o “Ripristina”.')]));
+  $('reset').hidden = !store.changed();
+  $('advise').disabled = !loaded().length;
+  $('refresh').disabled = Boolean(loading);
+  $('updated').textContent = loading ? 'Carico le previsioni…' : state.time
+    ? `Aggiornato ${new Intl.DateTimeFormat('it', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(state.time * 1000)}` : 'Nessun dato';
+  const notes = [problem];
+  if (!loading && state.time) {
+    const missing = missingModels(state.forecasts);
+    if (loaded().length && missing.length) notes.push(`Modelli non disponibili ora: ${missing.join(', ')}.`);
+    const names = { trentino: 'Trentino', bolzano: 'Alto Adige' };
+    const silent = Object.keys(names).filter((k) => state.depth[k] === null);
+    if (silent.length) notes.push(`Neve al suolo non disponibile ora per: ${silent.map((k) => names[k]).join(', ')}.`);
+  }
+  $('notice').textContent = notes.filter(Boolean).join(' ');
+  $('notice').hidden = !$('notice').textContent;
+}
+
+async function readCache() {
+  try { return await (await (await caches.open(CACHE)).match(CACHE_KEY))?.json(); } catch { return null; }
+}
+async function writeCache() {
+  try { await (await caches.open(CACHE)).put(CACHE_KEY, new Response(JSON.stringify(state))); } catch { /* senza salvataggio la pagina funziona comunque */ }
+}
+
+async function refresh() {
+  if (loading) return loading;
+  loading = (async () => {
+    render();
+    try {
+      const [forecasts, depth] = await Promise.all([loadForecasts(store.list()), loadSnowDepth()]);
+      state = { time: nowSec(), forecasts, depth };
+      problem = '';
+      await writeCache();
+    } catch (error) {
+      console.error(error);
+      const why = error.status === 429 ? 'Troppe richieste al servizio meteo: riprova più tardi.' : 'Non riesco a scaricare le previsioni: controlla la connessione.';
+      problem = why + (state.time ? ' Sotto vedi gli ultimi dati salvati.' : '');
+    }
+  })();
+  await loading;
+  loading = null;
+  render();
+}
+
+const closeButton = (d) => el('button', { type: 'button', onclick: () => d.close() }, 'Chiudi');
+function open(dialog, title, ...content) {
+  dialog.replaceChildren(el('div', { className: 'head' }, el('h2', {}, title), closeButton(dialog)), ...content.filter(Boolean));
+  if (!dialog.open) dialog.showModal();
+}
+
+function segment(options, current, pick) {
+  return el('div', { className: 'seg' }, options.map(([v, label]) => el('button', { type: 'button', 'aria-pressed': String(v === current), onclick: () => pick(v) }, label)));
+}
+
+function openDetail(r, level = 'top', day = null) {
+  const f = state.forecasts[r.id][level];
+  const p = r[level];
+  const days = daysOf(f);
+  day ??= days[0];
+  const index = f.sunrise.findIndex((t) => Math.floor((t + f.offset) / 86400) === day);
+  const row = (h) => el('tr', {}, el('td', {}, `${String(h.hour).padStart(2, '0')}:00 `, skyIcon(h.v.weather_code)),
+    ...[num(h.v.temperature_2m, '°'), num(h.v.apparent_temperature, '°'), num(h.v.snowfall, ' cm', 1), num(h.v.rain, ' mm', 1), num(h.v.wind_speed_10m), num(h.v.wind_gusts_10m),
+      num(h.v.cloud_cover, '%'), num(h.v.relative_humidity_2m, '%'), h.v.visibility === null ? ND : num(h.v.visibility / 1000, ' km', h.v.visibility < 10000 ? 1 : 0),
+      num(h.v.freezing_level_height, ' m'), num(h.v.uv_index)].map((x) => el('td', {}, x)));
+  const heads = ['Ora', 'Temp.', 'Percepita', 'Neve', 'Pioggia', 'Vento km/h', 'Raffiche km/h', 'Nuvole', 'Umidità', 'Visibilità', 'Zero termico', 'UV'];
+  const s48 = snowIn(f, 48);
+  open($('detail'), r.name,
+    segment([['base', `Paese: ${r.base.name}, ${r.base.alt} m`], ['top', `Cima: ${r.top.name}, ${r.top.alt} m`]], level, (v) => openDetail(r, v, day)),
+    segment(days.map((d, i) => [d, i === 0 ? 'oggi' : `${dayName(d)} ${dayDate(d).getUTCDate()}`]), day, (v) => openDetail(r, level, v)),
+    el('p', { className: 'soft' }, `${fullDay(day)} · alba ${clock(f.sunrise[index], f.offset)} · tramonto ${clock(f.sunset[index], f.offset)}`),
+    el('div', { className: 'scroll' }, el('table', {}, el('thead', {}, el('tr', {}, heads.map((h) => el('th', {}, h)))), el('tbody', {}, f.hours.filter((h) => h.day === day).map(row)))),
+    el('h3', {}, 'Neve nelle prossime 48 ore, modello per modello'),
+    el('div', { className: 'scroll' }, el('table', {}, el('tbody', {}, MODELS.map((m) => el('tr', {}, el('td', {}, m.label), el('td', {}, m.id in s48.perModel ? num(s48.perModel[m.id], ' cm', 1) : 'non copre 48 ore')))))),
+    depthText(r) && el('p', { style: 'margin-top:12px' }, depthText(r)),
+    el('p', { className: 'links' },
+      r.site && el('a', { href: r.site, target: '_blank', rel: 'noopener' }, 'Piste aperte e sito ufficiale'),
+      el('a', { href: r.avalanche ?? AVALANCHE_DEFAULT, target: '_blank', rel: 'noopener' }, 'Bollettino valanghe')),
+    el('button', { type: 'button', onclick: () => removeResort(r) }, 'Togli dai preferiti'));
+}
+
+function removeResort(r) {
+  if (!confirm(`Togliere ${r.name} dai preferiti?`)) return;
+  store.remove(r.id);
+  $('detail').close();
+  render();
+}
+
+const reasonsOf = (x) => (x.reasons.length ? x.reasons.join(', ') : 'condizioni nella media') + (x.ahead >= 3 ? ' (tendenza)' : '');
+
+function openAdviser() {
+  const resorts = loaded();
+  const boxes = resorts.map((r) => el('input', { type: 'checkbox', value: r.id, onchange: sync }));
+  const all = el('input', { type: 'checkbox', onchange: () => { boxes.forEach((b) => { b.checked = all.checked; }); sync(); } });
+  const ask = el('button', { type: 'button', className: 'primary', onclick: answer }, 'Dimmi dove e quando');
+  const result = el('div', { 'aria-live': 'polite' });
+  function sync() {
+    const n = boxes.filter((b) => b.checked).length;
+    all.checked = n === boxes.length;
+    all.indeterminate = n > 0 && n < boxes.length;
+    ask.disabled = !n;
+    result.replaceChildren();
+  }
+  function answer() {
+    const chosen = resorts.filter((r) => boxes.some((b) => b.checked && b.value === r.id));
+    const nameOf = (id) => chosen.find((r) => r.id === id).name;
+    const ranked = rankPlaces(chosen.map((r) => ({ id: r.id, ...state.forecasts[r.id].top })), nowSec());
+    if (!ranked.length) { result.replaceChildren(el('p', {}, 'Dati insufficienti: premi “Aggiorna” e riprova.')); return; }
+    const top = ranked[0];
+    const good = verdict(top.score) !== 'sconsigliato';
+    const places = [...new Set(ranked.map((x) => x.id))];
+    const days = [...new Set(ranked.map((x) => x.day))].sort((a, b) => a - b);
+    result.replaceChildren(
+      el('div', { className: 'winner' }, good ? 'La scelta migliore' : 'Nessun giorno davvero buono. Il meno peggio è',
+        el('strong', {}, `${nameOf(top.id)}, ${when(top.day, top.ahead)}`), `Giudizio: ${verdict(top.score)}, ${reasonsOf(top)}.`),
+      el('h3', {}, 'I giorni consigliati per comprensorio'),
+      el('ul', { className: 'list' }, places.map((id) => {
+        const mine = ranked.filter((x) => x.id === id);
+        const fine = mine.filter((x) => x.score >= 40).slice(0, 3);
+        return el('li', {}, el('b', {}, nameOf(id)), (fine.length ? fine : mine.slice(0, 1)).map((x) => el('p', { className: 'soft' }, `${when(x.day, x.ahead)}: ${verdict(x.score)}, ${reasonsOf(x)}`)));
+      })),
+      el('h3', {}, 'Il posto migliore giorno per giorno'),
+      el('ul', { className: 'list' }, days.map((d) => {
+        const x = ranked.find((y) => y.day === d);
+        return el('li', {}, el('b', {}, when(d, x.ahead)), el('p', {}, nameOf(x.id)), el('p', { className: 'soft' }, `${verdict(x.score)}, ${reasonsOf(x)}`));
+      })),
+      el('p', { className: 'soft', style: 'margin-top:12px' }, 'Valuta meteo e neve fresca in quota, tra le 9 e le 16. Non tiene conto di piste e impianti aperti, affollamento o rischio valanghe.'));
+    result.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  }
+  open($('adviser'), 'Dove e quando sciare?',
+    el('p', {}, 'Scegli i comprensori da confrontare nei prossimi 7 giorni.'),
+    el('div', { className: 'checks' }, el('label', {}, all, el('b', {}, 'Seleziona tutti')), resorts.map((r, i) => el('label', {}, boxes[i], r.name))), ask, result);
+  sync();
+}
+
+function openAdder() {
+  const input = el('input', { type: 'search', placeholder: 'Es. Livigno', autocomplete: 'off' });
+  const out = el('div', { className: 'results', 'aria-live': 'polite' });
+  const go = async () => {
+    const q = input.value.trim();
+    if (q.length < 2) return;
+    out.replaceChildren('Cerco…');
+    try {
+      const found = (await searchPlaces(q)).filter((p) => Number.isFinite(p.elevation));
+      out.replaceChildren(...(found.length ? found.map((p) => el('button', { type: 'button', onclick: () => choose(p) }, [p.name, p.admin1, p.country].filter(Boolean).join(', '), ` · ${Math.round(p.elevation)} m`))
+        : ['Nessun risultato. Prova con il nome del paese vicino alle piste.']));
+    } catch { out.replaceChildren('Ricerca non riuscita. Controlla la connessione e riprova.'); }
+  };
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+  function choose(p) {
+    const base = Math.round(p.elevation);
+    const alt = el('input', { type: 'number', min: base, max: 6000, step: 1, value: base + 1000, inputMode: 'numeric' });
+    const error = el('p', { role: 'alert' });
+    const save = async () => {
+      const top = Number(alt.value);
+      if (!Number.isInteger(top) || top < base || top > 6000) { error.textContent = `Scrivi una quota tra ${base} e 6000 metri.`; return; }
+      const point = { lat: p.latitude, lon: p.longitude };
+      store.add({ id: `geo-${p.id}`, name: p.name, base: { name: p.name, alt: base, ...point }, top: { name: 'cima', alt: top, ...point } });
+      $('adder').close();
+      await loading;
+      await refresh();
+    };
+    open($('adder'), `Aggiungi ${p.name}`, el('p', {}, `Quota del paese: ${base} m`),
+      el('label', { className: 'field' }, 'Quota della cima delle piste, in metri', alt), error,
+      el('div', { className: 'seg' }, el('button', { type: 'button', className: 'primary', onclick: save }, 'Salva'), el('button', { type: 'button', onclick: openAdder }, 'Indietro')));
+    alt.select();
+  }
+  open($('adder'), 'Aggiungi comprensorio', el('label', { className: 'field' }, 'Nome della località', input),
+    el('button', { type: 'button', className: 'primary', onclick: go }, 'Cerca'), el('div', { style: 'height:12px' }), out);
+  input.focus();
+}
+
+$('refresh').onclick = refresh;
+$('advise').onclick = openAdviser;
+$('add').onclick = openAdder;
+$('reset').onclick = async () => { if (confirm('Tornare alla lista di base? Le località aggiunte verranno tolte.')) { store.reset(); render(); if (loaded().length < store.list().length) await refresh(); } };
+$('sort').value = localStorage.getItem('neve.ordine') ?? 'snow';
+if (!$('sort').value) $('sort').value = 'snow';
+$('sort').onchange = () => { localStorage.setItem('neve.ordine', $('sort').value); render(); };
+for (const d of document.querySelectorAll('dialog')) d.addEventListener('click', (e) => { if (e.target === d) d.close(); });
+
+const isStale = () => !state.time || nowSec() - state.time > FRESH || loaded().length < store.list().length;
+document.addEventListener('visibilitychange', () => { if (!document.hidden && isStale()) refresh(); });
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(console.error);
+
+const saved = await readCache();
+if (saved?.forecasts) state = saved;
+if (isStale()) await refresh(); else render();

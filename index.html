@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.open-meteo.com https://geocoding-api.open-meteo.com https://dati.meteotrentino.it https://geoservices.buergernetz.bz.it; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<title>Neve</title>
+<meta name="description" content="Meteo e neve sui comprensori preferiti">
+<meta name="theme-color" content="#eef3f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f1a24" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-title" content="Neve">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="js/app.js"></script>
+</head>
+<body>
+<header>
+  <div class="title"><h1>Neve</h1><p id="updated" role="status">Carico le previsioni…</p></div>
+  <button id="refresh" type="button">Aggiorna</button>
+</header>
+<main>
+  <button id="advise" class="primary" type="button">Dove e quando sciare?</button>
+  <div class="toolbar">
+    <label>Ordina per
+      <select id="sort">
+        <option value="snow">neve in arrivo</option>
+        <option value="weather">meteo migliore</option>
+        <option value="name">nome</option>
+      </select>
+    </label>
+    <button id="add" type="button">+ Aggiungi</button>
+    <button id="reset" type="button" hidden>Ripristina</button>
+  </div>
+  <div id="notice" role="alert" hidden></div>
+  <div id="cards"></div>
+</main>
+<footer>
+  <p>Previsioni: <a href="https://open-meteo.com/">Open-Meteo</a> con i modelli di MeteoSvizzera, ItaliaMeteo, DWD ed ECMWF. Neve al suolo: <a href="https://www.meteotrentino.it/">Meteotrentino</a> e <a href="https://meteo.provincia.bz.it/">Provincia di Bolzano</a>.</p>
+  <p>Oltre i 3 giorni le previsioni sono una tendenza. Per il fuoripista consulta sempre il bollettino valanghe.</p>
+</footer>
+<dialog id="detail" aria-label="Dettaglio comprensorio"></dialog>
+<dialog id="adviser" aria-label="Dove e quando sciare"></dialog>
+<dialog id="adder" aria-label="Aggiungi comprensorio"></dialog>
+</body>
+</html>

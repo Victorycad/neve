@@ -1,0 +1,172 @@
+// Calcoli puri: nessun accesso a rete o pagina, così si possono provare con i test.
+
+export const MODELS = [
+  { id: 'swiss', label: 'MeteoSvizzera ICON-CH', keys: ['meteoswiss_icon_ch1', 'meteoswiss_icon_ch2'] },
+  { id: 'italy', label: 'ItaliaMeteo ICON-2I', keys: ['italia_meteo_arpae_icon_2i'] },
+  { id: 'germany', label: 'DWD ICON-D2', keys: ['icon_d2'] },
+  { id: 'europe', label: 'ECMWF IFS', keys: ['ecmwf_ifs'] },
+];
+export const FALLBACK = 'best_match';
+export const VARIABLES = [
+  'temperature_2m', 'apparent_temperature', 'rain', 'snowfall', 'weather_code', 'cloud_cover', 'sunshine_duration',
+  'wind_speed_10m', 'wind_gusts_10m', 'relative_humidity_2m', 'visibility', 'freezing_level_height', 'uv_index',
+];
+
+// Oltre quest'ora la giornata di oggi non si consiglia più: sarebbe già a metà.
+const LAST_START = 11;
+
+const known = (x) => x !== null && x !== undefined;
+const values = (list) => list.filter(known);
+const sum = (list) => list.reduce((a, b) => a + b, 0);
+const maxOf = (list) => (values(list).length ? Math.max(...values(list)) : null);
+const minOf = (list) => (values(list).length ? Math.min(...values(list)) : null);
+const mean = (list) => (values(list).length ? sum(values(list)) / values(list).length : null);
+
+export function median(list) {
+  const s = values(list).sort((a, b) => a - b);
+  if (!s.length) return null;
+  const mid = s.length >> 1;
+  return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+}
+
+// Unisce i modelli ora per ora. Ogni ora ha v (valore scelto) e models (valore di ogni modello).
+export function mergeHours(raw) {
+  const offset = raw.utc_offset_seconds;
+  const at = (name, key, i) => raw.hourly[`${name}_${key}`]?.[i] ?? null;
+  const hours = raw.hourly.time.map((t, i) => {
+    const local = t + offset;
+    const hour = { t, day: Math.floor(local / 86400), hour: Math.floor((local % 86400) / 3600), v: {}, models: {} };
+    for (const name of VARIABLES) {
+      const perModel = MODELS.map((m) => m.keys.map((k) => at(name, k, i)).find(known) ?? null);
+      MODELS.forEach((m, j) => { (hour.models[m.id] ??= {})[name] = perModel[j]; });
+      // Il simbolo del cielo è un codice: la mediana non avrebbe senso.
+      const chosen = name === 'weather_code' ? perModel.find(known) ?? null : median(perModel);
+      hour.v[name] = chosen ?? at(name, FALLBACK, i);
+    }
+    return hour;
+  });
+  return { offset, hours };
+}
+
+function totalOf(slice, expected, name) {
+  const none = { median: null, min: null, max: null, count: 0, perModel: {} };
+  if (!slice.length || slice.length < expected) return none;
+  const perModel = {};
+  for (const m of MODELS) {
+    const list = slice.map((h) => h.models[m.id][name]);
+    if (list.every(known)) perModel[m.id] = sum(list);
+  }
+  const totals = Object.values(perModel);
+  if (totals.length) return { median: median(totals), min: Math.min(...totals), max: Math.max(...totals), count: totals.length, perModel };
+  const list = slice.map((h) => h.v[name]);
+  if (!list.every(known)) return none;
+  return { median: sum(list), min: sum(list), max: sum(list), count: 1, perModel };
+}
+
+// Totale tra due istanti. Ogni valore orario riguarda l'ora precedente, quindi "from" è escluso.
+export function windowTotal(hours, from, to, name) {
+  const slice = hours.filter((h) => h.t > from && h.t <= to);
+  return totalOf(slice, Math.floor((to - from) / 3600), name);
+}
+
+export function reliability({ median: mid, min, max, count }) {
+  if (!count) return null;
+  if (count === 1) return 'tendenza';
+  const spread = max - min;
+  if (spread <= Math.max(3, 0.3 * mid)) return 'alta';
+  if (spread <= Math.max(10, 0.7 * mid)) return 'media';
+  return 'bassa';
+}
+
+// Simbolo della giornata: precipitazioni se durano almeno 3 ore, altrimenti nebbia o nuvolosità.
+function dayCode(list) {
+  const codes = values(list.map((h) => h.v.weather_code));
+  if (!codes.length) return null;
+  const wet = codes.filter((c) => c >= 51);
+  if (wet.length >= 3) {
+    const count = (c) => wet.filter((x) => x === c).length;
+    return wet.reduce((a, b) => (count(b) > count(a) || (count(b) === count(a) && b > a) ? b : a));
+  }
+  if (codes.filter((c) => c === 45 || c === 48).length >= 3) return 45;
+  const cloud = mean(list.map((h) => h.v.cloud_cover));
+  if (cloud === null) return codes[codes.length >> 1];
+  return cloud < 20 ? 0 : cloud < 45 ? 1 : cloud < 75 ? 2 : 3;
+}
+
+export function summarizeDay(hours, day) {
+  const list = hours.filter((h) => h.day === day);
+  if (!list.length) return null;
+  const col = (name) => list.map((h) => h.v[name]);
+  const sun = values(col('sunshine_duration'));
+  return {
+    day,
+    code: dayCode(list.filter((h) => h.hour >= 8 && h.hour <= 17)),
+    tmin: minOf(col('temperature_2m')),
+    tmax: maxOf(col('temperature_2m')),
+    feels: minOf(col('apparent_temperature')),
+    wind: maxOf(col('wind_speed_10m')),
+    gust: maxOf(col('wind_gusts_10m')),
+    sun: sun.length ? sum(sun) / 3600 : null,
+    rain: totalOf(list, 24, 'rain'),
+    snow: totalOf(list, 24, 'snowfall'),
+  };
+}
+
+// Punteggio delle ore 9-16: sole e neve fresca alzano, vento, pioggia, nebbia e gelo abbassano.
+export function scoreDay(hours, day, { withSnow = true } = {}) {
+  const list = hours.filter((h) => h.day === day && h.hour >= 9 && h.hour <= 16);
+  if (list.length < 8) return null;
+  const col = (name) => list.map((h) => h.v[name]);
+  if (!values(col('temperature_2m')).length) return null;
+  const sunHours = sum(values(col('sunshine_duration'))) / 3600;
+  const start = list[0].t;
+  const fresh = withSnow ? windowTotal(hours, start - 86400, start, 'snowfall').median ?? 0 : 0;
+  const gust = maxOf(col('wind_gusts_10m')) ?? 0;
+  const rain = sum(values(col('rain')));
+  const visibility = mean(col('visibility'));
+  const feels = minOf(col('apparent_temperature')) ?? 0;
+
+  let score = Math.min(sunHours / 7, 1) * 50 + (Math.min(fresh, 30) / 30) * 40;
+  score -= Math.min(Math.max(gust - 50, 0), 40);
+  score -= Math.min(rain * 5, 30);
+  if (visibility !== null && visibility < 2000) score -= 20 * (1 - visibility / 2000);
+  score -= Math.min(Math.max(-20 - feels, 0) * 2, 20);
+
+  const reasons = [];
+  if (sunHours >= 5) reasons.push('tanto sole');
+  else if (sunHours >= 3) reasons.push('un po’ di sole');
+  if (fresh >= 5) reasons.push(`${Math.round(fresh)} cm freschi`);
+  if (gust > 50) reasons.push(`raffiche a ${Math.round(gust)} km/h`);
+  else if (gust <= 30) reasons.push('poco vento');
+  if (rain >= 1) reasons.push('pioggia');
+  if (visibility !== null && visibility < 2000) reasons.push('visibilità scarsa');
+  if (feels < -20) reasons.push(`percepiti ${Math.round(feels)}°`);
+  return { day, score, reasons };
+}
+
+export function bestDay(hours, days, now) {
+  const scored = days
+    .filter((day) => hours.some((h) => h.day === day && h.hour === LAST_START && h.t > now))
+    .map((day) => scoreDay(hours, day))
+    .filter(Boolean);
+  return scored.length ? scored.reduce((a, b) => (b.score > a.score ? b : a)) : null;
+}
+
+export const today = (offset, now) => Math.floor((now + offset) / 86400);
+
+// Confronta ogni comprensorio in ogni giorno. places: [{ id, offset, hours }] con le ore della cima.
+export function rankPlaces(places, now) {
+  const all = places.flatMap(({ id, offset, hours }) => {
+    const first = today(offset, now);
+    return Array.from({ length: 7 }, (_, i) => first + i)
+      .filter((day) => hours.some((h) => h.day === day && h.hour === LAST_START && h.t > now))
+      .map((day) => scoreDay(hours, day))
+      .filter(Boolean)
+      .map((s) => ({ id, ahead: s.day - first, ...s }));
+  });
+  return all.sort((a, b) => b.score - a.score || a.ahead - b.ahead);
+}
+
+export function verdict(score) {
+  return score >= 60 ? 'ottimo' : score >= 40 ? 'buono' : score >= 20 ? 'discreto' : 'sconsigliato';
+}
