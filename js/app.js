@@ -1,16 +1,19 @@
 import { MODELS, windowTotal, reliability, summarizeDay, scoreDay, bestDay, rankPlaces, verdict, today } from './calc.js';
 import { AVALANCHE_DEFAULT } from './resorts.js';
 import { createStore } from './store.js';
+import { createSync, parseCode, showCode } from './sync.js';
 import { loadForecasts, loadSnowDepth, missingModels, searchPlaces } from './data.js';
 
 const $ = (id) => document.getElementById(id);
 const store = createStore(localStorage);
+const sync = createSync(localStorage, store);
 const CACHE = 'neve-dati';
 const CACHE_KEY = new URL('dati-salvati.json', location.href).href;
 const FRESH = 30 * 60; // secondi: sotto questa età non si riscarica all'apertura
 const ND = 'n.d.';
 let state = { time: null, forecasts: {}, depth: {} };
 let problem = '';
+let syncProblem = '';
 let loading = null;
 
 // Crea elementi con testo sicuro (mai HTML da fonti esterne).
@@ -113,7 +116,7 @@ function render() {
   $('refresh').disabled = Boolean(loading);
   $('updated').textContent = loading ? 'Carico le previsioni…' : state.time
     ? `Aggiornato ${new Intl.DateTimeFormat('it', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(state.time * 1000)}` : 'Nessun dato';
-  const notes = [problem];
+  const notes = [problem, syncProblem];
   if (!loading && state.time) {
     const missing = missingModels(state.forecasts);
     if (loaded().length && missing.length) notes.push(`Modelli non disponibili ora: ${missing.join(', ')}.`);
@@ -132,13 +135,17 @@ async function writeCache() {
   try { await (await caches.open(CACHE)).put(CACHE_KEY, new Response(JSON.stringify(state))); } catch { /* senza salvataggio la pagina funziona comunque */ }
 }
 
-async function refresh() {
+// Scarica tutto oppure, se i dati sono recenti, solo i comprensori che mancano.
+async function refresh({ onlyMissing = false } = {}) {
   if (loading) return loading;
+  const partial = onlyMissing && state.time && nowSec() - state.time <= FRESH;
+  const wanted = store.list().filter((r) => !partial || !state.forecasts[r.id]);
+  if (!wanted.length) { render(); return null; }
   loading = (async () => {
     render();
     try {
-      const [forecasts, depth] = await Promise.all([loadForecasts(store.list()), loadSnowDepth()]);
-      state = { time: nowSec(), forecasts, depth };
+      const [forecasts, depth] = await Promise.all([loadForecasts(wanted), partial ? state.depth : loadSnowDepth()]);
+      state = partial ? { ...state, forecasts: { ...state.forecasts, ...forecasts } } : { time: nowSec(), forecasts, depth };
       problem = '';
       await writeCache();
     } catch (error) {
@@ -150,6 +157,21 @@ async function refresh() {
   await loading;
   loading = null;
   render();
+}
+
+// Scambia i preferiti con gli altri dispositivi; se arriva un comprensorio nuovo, ne scarica le previsioni.
+async function syncNow() {
+  if (!sync.code()) return;
+  try {
+    await sync.run();
+    syncProblem = '';
+  } catch (error) {
+    console.error(error);
+    syncProblem = error.status === 404 ? 'Il codice di sincronizzazione non è più valido: premi “Sincronizza”.' : 'Sincronizzazione non riuscita: riproverò alla prossima apertura.';
+  }
+  render();
+  await loading;
+  if (loaded().length < store.list().length) await refresh({ onlyMissing: true });
 }
 
 const closeButton = (d) => el('button', { type: 'button', onclick: () => d.close() }, 'Chiudi');
@@ -196,6 +218,7 @@ function openDetail(r, level = 'top', day = null) {
 function removeResort(r) {
   if (!confirm(`Togliere ${r.name} dai preferiti?`)) return;
   store.remove(r.id);
+  syncNow();
   $('detail').close();
   $('adviser').close();
   render();
@@ -304,8 +327,9 @@ function openAdder() {
       const point = { lat: p.latitude, lon: p.longitude };
       store.add({ id: `geo-${p.id}`, name: p.name, base: { name: p.name, alt: base, ...point }, top: { name: 'cima', alt: top, ...point } });
       $('adder').close();
+      syncNow();
       await loading;
-      await refresh();
+      await refresh({ onlyMissing: true });
     };
     open($('adder'), `Aggiungi ${p.name}`, el('p', {}, `Quota del paese: ${base} m`),
       el('label', { className: 'field' }, 'Quota della cima delle piste, in metri', alt), error,
@@ -317,19 +341,64 @@ function openAdder() {
   input.focus();
 }
 
-$('refresh').onclick = refresh;
+const syncError = (e) => (e.status === 404 ? 'Codice non riconosciuto. Controlla di averlo copiato tutto.' : e.status === 429 ? 'Troppi tentativi. Aspetta un minuto e riprova.' : 'Collegamento non riuscito. Controlla la connessione e riprova.');
+
+function openSync(message = '') {
+  const status = el('p', { role: 'status' }, message);
+  const attempt = async (job) => {
+    status.textContent = 'Un momento…';
+    try { await job(); } catch (error) { console.error(error); status.textContent = syncError(error); return; }
+    openSync('Dispositivo collegato.');
+    syncNow();
+  };
+  const code = sync.code();
+  if (code) {
+    const link = `${location.origin}${location.pathname}#codice=${showCode(code)}`;
+    const copy = async (value, done) => { try { await navigator.clipboard.writeText(value); status.textContent = done; } catch { status.textContent = 'Copia non riuscita: seleziona il codice e copialo a mano.'; } };
+    open($('syncer'), 'Sincronizzazione attiva', el('p', {}, 'Quello che aggiungi o togli qui compare anche sugli altri dispositivi collegati.'),
+      el('p', { className: 'code' }, showCode(code)),
+      el('p', { className: 'soft' }, 'Sull’altro dispositivo apri il link, oppure premi “Sincronizza” e incolla il codice. Chi ha il codice può vedere e cambiare la tua lista.'),
+      el('div', { className: 'seg' }, el('button', { type: 'button', className: 'primary', onclick: () => copy(link, 'Link copiato.') }, 'Copia il link'),
+        el('button', { type: 'button', onclick: () => copy(showCode(code), 'Codice copiato.') }, 'Copia il codice'),
+        el('button', { type: 'button', onclick: () => { if (confirm('Scollegare questo dispositivo? La lista resta, ma non si aggiornerà più.')) { sync.leave(); syncProblem = ''; render(); openSync('Dispositivo scollegato.'); } } }, 'Scollega')), status);
+    return;
+  }
+  const input = el('input', { type: 'text', autocomplete: 'off', autocapitalize: 'characters', spellcheck: false, placeholder: 'XXXX-XXXX-XXXX-XXXX' });
+  const join = () => { const c = parseCode(input.value); if (c) attempt(() => sync.join(c)); else status.textContent = 'Il codice ha 16 caratteri. Controlla di averlo copiato tutto.'; };
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') join(); });
+  open($('syncer'), 'Sincronizza i dispositivi', el('p', {}, 'Con un codice personale ritrovi gli stessi comprensori su telefono e Mac.'),
+    el('label', { className: 'field' }, 'Hai già un codice o un link? Incollalo qui', input), el('button', { type: 'button', className: 'primary', onclick: join }, 'Collega'),
+    el('h3', {}, 'È il primo dispositivo?'), el('button', { type: 'button', onclick: () => attempt(() => sync.create()) }, 'Crea un codice nuovo'), el('div', { style: 'height:12px' }), status);
+}
+
+// Link con il codice: lo toglie subito dalla barra dell'indirizzo e chiede conferma.
+async function joinFromLink() {
+  if (!/codice=/i.test(location.hash)) return;
+  const code = parseCode(location.hash);
+  history.replaceState(null, '', location.pathname + location.search);
+  if (code && code === sync.code()) return;
+  if (!code) { openSync('Il link non è completo: incolla il codice qui sopra.'); return; }
+  if (!confirm('Collegare questo dispositivo alla lista sincronizzata? I comprensori di questo dispositivo si uniranno a quelli della lista.')) return;
+  try { await sync.join(code); openSync('Dispositivo collegato.'); } catch (error) { console.error(error); openSync(syncError(error)); }
+}
+
+$('sync').onclick = () => openSync();
+$('refresh').onclick = async () => { await Promise.all([refresh(), syncNow()]); };
 $('advise').onclick = openAdviser;
 $('add').onclick = openAdder;
-$('reset').onclick = async () => { if (confirm('Tornare alla lista di base? Le località aggiunte verranno tolte.')) { store.reset(); render(); if (loaded().length < store.list().length) await refresh(); } };
+$('reset').onclick = async () => { if (confirm('Tornare alla lista di base? Le località aggiunte verranno tolte.')) { store.reset(); syncNow(); render(); await loading; if (loaded().length < store.list().length) await refresh({ onlyMissing: true }); } };
 $('sort').value = localStorage.getItem('neve.ordine') ?? 'snow';
 if (!$('sort').value) $('sort').value = 'snow';
 $('sort').onchange = () => { localStorage.setItem('neve.ordine', $('sort').value); render(); };
 for (const d of document.querySelectorAll('dialog')) d.addEventListener('click', (e) => { if (e.target === d) d.close(); });
 
 const isStale = () => !state.time || nowSec() - state.time > FRESH || loaded().length < store.list().length;
-document.addEventListener('visibilitychange', () => { if (!document.hidden && isStale()) refresh(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) return; syncNow(); if (isStale()) refresh({ onlyMissing: true }); });
+window.addEventListener('hashchange', async () => { await joinFromLink(); syncNow(); });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(console.error);
 
 const saved = await readCache();
 if (saved?.forecasts) state = saved;
-if (isStale()) await refresh(); else render();
+render();
+await joinFromLink();
+await Promise.all([syncNow(), isStale() ? refresh({ onlyMissing: true }) : null]);

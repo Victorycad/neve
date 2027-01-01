@@ -69,9 +69,9 @@ Regole:
 
 ## Vincoli e decisioni tecniche
 
-- HTML, CSS e JavaScript semplici, senza programmi da installare né server.
+- HTML, CSS e JavaScript semplici, senza programmi da installare. L'unico server è il piccolo archivio della sincronizzazione.
 - Repository GitHub pubblico; nessuna password, chiave o dato personale nei file.
-- Preferiti salvati nel browser: le modifiche fatte sul telefono non passano al Mac. Le aggiunte valide per entrambi vanno nella lista di base.
+- Preferiti salvati nel browser e, se l'utente collega i dispositivi, sincronizzati con un codice personale (aggiunta del 1 gennaio 2027). Per ogni comprensorio vince la modifica più recente. Nel database c'è solo l'impronta del codice. Chi riceve solo l'indirizzo parte dalla lista di base e ha una lista propria.
 - Testi in italiano, leggibile su telefono, tema chiaro e scuro.
 - Icona per la schermata Home del telefono.
 - Aggiornamento all'apertura e con un pulsante. Ora dell'ultimo aggiornamento sempre visibile.
