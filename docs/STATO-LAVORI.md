@@ -8,7 +8,7 @@ Aggiornato: 1 gennaio 2027. Pagina online: https://victorycad.github.io/neve/
 - Catalogo di 201 comprensori in 11 zone, con ricerca e preferiti a stella. Chi apre la pagina per la prima volta sceglie i suoi.
 - "Dove e quando sciare?" tra i preferiti o in una zona intera, per un giorno preciso o per la settimana.
 - "Guidami": parcheggi vicini alla partenza degli impianti, con indicazioni in Google Maps, Waze o Mappe di Apple (km e tempo li mostra la mappa).
-- Sincronizzazione con codice personale: programma `neve` su Cloudflare Workers e database D1 `neve` (UE), piano gratuito. Codice in `server/`, indirizzo in `js/sync.js`. Il codice personale non va mai scritto in questi file, che sono pubblici.
+- Sincronizzazione con codice personale: programma `neve` su Cloudflare Workers e database D1 `neve` (UE), piano gratuito. Codice in `server/`, indirizzo in `js/sync.js`. Il codice personale non va mai scritto in questi file, che sono pubblici. Il tasto mostra "Sincronizzato ✓" quando il dispositivo è collegato e "Sincronizza" quando non lo è o lo scambio non riesce.
 - Neve misurata al suolo per Trentino e Alto Adige. Uso senza rete. Firma in alto a sinistra.
 - Test automatici (`node --test`) e prove in Chrome a misura di Mac e telefono.
 

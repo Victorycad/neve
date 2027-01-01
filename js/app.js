@@ -125,6 +125,7 @@ function render() {
   $('refresh').disabled = Boolean(loading);
   $('updated').textContent = loading ? 'Carico le previsioni…' : state.time
     && loaded().length ? `Aggiornato ${new Intl.DateTimeFormat('it', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(state.time * 1000)}` : list.length ? 'Nessun dato' : '';
+  $('sync').textContent = sync.code() && !syncProblem ? 'Sincronizzato ✓' : 'Sincronizza';
   const notes = [problem, syncProblem];
   if (!loading && state.time) {
     const missing = missingModels(state.forecasts, loaded());
