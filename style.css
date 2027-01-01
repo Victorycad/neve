@@ -40,5 +40,8 @@ th { color: var(--soft); font-weight: 500; } th:first-child, td:first-child { te
 .checks label { display: flex; gap: 10px; align-items: center; min-height: 44px; } input[type=checkbox] { width: 22px; height: 22px; min-height: 0; flex: none; }
 .winner { background: var(--best); border-radius: 14px; padding: 16px; margin-top: 16px; } .winner strong { display: block; font-size: 1.3rem; }
 .list { list-style: none; margin: 0; padding: 0; } .list li { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.link { background: none; border: 0; padding: 6px 0; min-height: 44px; color: var(--snow); font-weight: 700; line-height: 1.25; text-align: left; text-decoration: underline; text-underline-offset: 3px; }
+.winner strong .link { font-size: inherit; }
+.summary { margin: 12px 0; }
 .field { display: grid; gap: 4px; margin: 12px 0; } .results { display: grid; gap: 6px; } .results button { text-align: left; }
 .links { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 12px 0; }

@@ -119,6 +119,8 @@ export function scoreDay(hours, day, { withSnow = true } = {}) {
   const col = (name) => list.map((h) => h.v[name]);
   if (!values(col('temperature_2m')).length) return null;
   const sunHours = sum(values(col('sunshine_duration'))) / 3600;
+  // Il modello conta come sole anche quello che filtra dalle nuvole: con cielo coperto vale metà.
+  const clearSun = sum(list.map((h) => (h.v.sunshine_duration ?? 0) * (h.v.cloud_cover >= 80 ? 0.5 : 1))) / 3600;
   const start = list[0].t;
   const fresh = withSnow ? windowTotal(hours, start - 86400, start, 'snowfall').median ?? 0 : 0;
   const gust = maxOf(col('wind_gusts_10m')) ?? 0;
@@ -126,14 +128,15 @@ export function scoreDay(hours, day, { withSnow = true } = {}) {
   const visibility = mean(col('visibility'));
   const feels = minOf(col('apparent_temperature')) ?? 0;
 
-  let score = Math.min(sunHours / 7, 1) * 50 + (Math.min(fresh, 30) / 30) * 40;
+  let score = Math.min(clearSun / 7, 1) * 50 + (Math.min(fresh, 30) / 30) * 40;
   score -= Math.min(Math.max(gust - 50, 0), 40);
   score -= Math.min(rain * 5, 30);
   if (visibility !== null && visibility < 2000) score -= 20 * (1 - visibility / 2000);
   score -= Math.min(Math.max(-20 - feels, 0) * 2, 20);
 
   const reasons = [];
-  if (sunHours >= 5) reasons.push('tanto sole');
+  if (clearSun >= 5) reasons.push('tanto sole');
+  else if (sunHours >= 3 && clearSun < sunHours * 0.75) reasons.push('sole velato');
   else if (sunHours >= 3) reasons.push('un po’ di sole');
   if (fresh >= 5) reasons.push(`${Math.round(fresh)} cm freschi`);
   if (gust > 50) reasons.push(`raffiche a ${Math.round(gust)} km/h`);

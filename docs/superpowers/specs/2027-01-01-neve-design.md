@@ -19,7 +19,7 @@ L'ordine iniziale è per neve in arrivo; si può passare a "meteo migliore" o "n
 
 **Dettaglio** (click sulla scheda). Ora per ora, con scelta tra paese e cima: cielo, temperatura reale e percepita, pioggia, neve, vento e raffiche, nuvolosità, umidità, visibilità, zero termico, indice UV. Inoltre alba e tramonto, valori dei singoli modelli, link al sito del comprensorio e al bollettino valanghe.
 
-**Dove e quando sciare?** (aggiunta chiesta dall'utente durante la costruzione). Si selezionano i comprensori, con "Seleziona tutti". La pagina confronta ogni comprensorio in ognuno dei 7 giorni e risponde con: la scelta migliore (dove e quale giorno), i giorni consigliati per ogni comprensorio selezionato e il posto migliore giorno per giorno, sempre con il motivo. Si può scegliere una data precisa: in quel caso la risposta riguarda solo quel giorno, con la classifica di tutti i comprensori selezionati. Oltre i 3 giorni segnala che è una tendenza.
+**Dove e quando sciare?** (aggiunta chiesta dall'utente durante la costruzione). Si selezionano i comprensori, con "Seleziona tutti". La pagina confronta ogni comprensorio in ognuno dei 7 giorni e risponde con: la scelta migliore (dove e quale giorno), i giorni consigliati per ogni comprensorio selezionato e il posto migliore giorno per giorno, sempre con il motivo. Si può scegliere una data precisa: in quel caso la risposta riguarda solo quel giorno, con la classifica di tutti i comprensori selezionati. I nomi nei risultati sono cliccabili e aprono la scheda sul giorno indicato; chiudendola si torna ai risultati. Oltre i 3 giorni segnala che è una tendenza.
 
 **Aggiungi e togli.** "+ Aggiungi": si cerca il nome, si sceglie la località, si indica la quota della cima. La quota del paese arriva dalla ricerca. Ogni scheda si può togliere; "Ripristina" riporta la lista di base.
 
@@ -57,7 +57,7 @@ Regole:
 - L'intervallo della neve va dal totale più basso al più alto tra i modelli che coprono tutto il periodo.
 - Un dato che un modello non fornisce si prende dagli altri. Se manca in tutti, si usa il valore `best_match` di Open-Meteo; se manca anche lì, si mostra "n.d.", mai zero.
 - Affidabilità della neve: ALTA se la differenza tra i modelli è al massimo 3 cm o il 30% della mediana; MEDIA fino a 10 cm o al 70%; BASSA oltre. Con un solo modello si scrive "tendenza".
-- Giorno migliore: punteggio sulle ore 9-16 in cima. Premia sole e neve fresca delle 24 ore precedenti; dalle 11 in poi non propone più il giorno corrente; penalizza raffiche oltre 50 km/h, pioggia, scarsa visibilità e freddo percepito sotto -20 °C. È un'indicazione, con il motivo scritto accanto.
+- Giorno migliore: punteggio sulle ore 9-16 in cima. Premia sole e neve fresca delle 24 ore precedenti; con nuvolosità dall'80% in su il sole vale metà ("sole velato"); dalle 11 in poi non propone più il giorno corrente; penalizza raffiche oltre 50 km/h, pioggia, scarsa visibilità e freddo percepito sotto -20 °C. È un'indicazione, con il motivo scritto accanto.
 
 **Neve al suolo.** Dati misurati leggibili dalla pagina: Meteotrentino (Trentino) e Provincia di Bolzano (Alto Adige). Lo SLF svizzero non consente la lettura diretta dal browser e per la Valle d'Aosta non c'è una fonte aperta trovata: per Cervinia e Zermatt resta il link ufficiale. Il dato riporta stazione, quota e data; oltre 7 giorni non viene mostrato.
 

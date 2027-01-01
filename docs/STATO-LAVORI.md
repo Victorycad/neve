@@ -6,7 +6,7 @@ Aggiornato: 1 gennaio 2027. Pagina online: https://victorycad.github.io/neve/
 
 - Schede con meteo e neve a 7 giorni per 9 comprensori, da quattro gruppi di modelli.
 - Dettaglio ora per ora per paese e cima, giorno migliore, ordinamento.
-- "Dove e quando sciare?" con selezione dei comprensori e "Seleziona tutti" e scelta della data.
+- "Dove e quando sciare?" con selezione dei comprensori e "Seleziona tutti" e scelta della data. I nomi nei risultati aprono la scheda del comprensorio.
 - Aggiunta, rimozione e ripristino dei preferiti (separati per dispositivo).
 - Neve misurata al suolo per Trentino e Alto Adige.
 - Uso senza rete con gli ultimi dati, icona per il telefono.

@@ -174,10 +174,15 @@ function openDetail(r, level = 'top', day = null) {
       num(h.v.freezing_level_height, ' m'), num(h.v.uv_index)].map((x) => el('td', {}, x)));
   const heads = ['Ora', 'Temp.', 'Percepita', 'Neve', 'Pioggia', 'Vento km/h', 'Raffiche km/h', 'Nuvole', 'Umidità', 'Visibilità', 'Zero termico', 'UV'];
   const s48 = snowIn(f, 48);
+  const d = summarizeDay(f.hours, day);
   open($('detail'), r.name,
     segment([['base', `Paese: ${r.base.name}, ${r.base.alt} m`], ['top', `Cima: ${r.top.name}, ${r.top.alt} m`]], level, (v) => openDetail(r, v, day)),
     segment(days.map((d, i) => [d, i === 0 ? 'oggi' : `${dayName(d)} ${dayDate(d).getUTCDate()}`]), day, (v) => openDetail(r, level, v)),
     el('p', { className: 'soft' }, `${fullDay(day)} · alba ${clock(f.sunrise[index], f.offset)} · tramonto ${clock(f.sunset[index], f.offset)}`),
+    d && el('div', { className: 'now summary' }, skyIcon(d.code), el('div', {},
+      el('strong', {}, `${num(d.tmin)}° / ${num(d.tmax)}°`), ` ${sky(d.code)[1]}`,
+      el('p', {}, `Neve: ${snowText(d.snow)} · affidabilità: ${reliability(d.snow) ?? ND} · pioggia ${num(d.rain.median, ' mm', 1)} · sole ${num(d.sun, ' h')}`),
+      el('p', { className: 'soft' }, `Percepita fino a ${num(d.feels, '°')} · vento ${num(d.wind, ' km/h')}, raffiche ${num(d.gust)} nell'arco delle 24 ore`))),
     el('div', { className: 'scroll' }, el('table', {}, el('thead', {}, el('tr', {}, heads.map((h) => el('th', {}, h)))), el('tbody', {}, f.hours.filter((h) => h.day === day).map(row)))),
     el('h3', {}, 'Neve nelle prossime 48 ore, modello per modello'),
     el('div', { className: 'scroll' }, el('table', {}, el('tbody', {}, MODELS.map((m) => el('tr', {}, el('td', {}, m.label), el('td', {}, m.id in s48.perModel ? num(s48.perModel[m.id], ' cm', 1) : 'non copre 48 ore')))))),
@@ -192,10 +197,17 @@ function removeResort(r) {
   if (!confirm(`Togliere ${r.name} dai preferiti?`)) return;
   store.remove(r.id);
   $('detail').close();
+  $('adviser').close();
   render();
 }
 
 const reasonsOf = (x) => (x.reasons.length ? x.reasons.join(', ') : 'condizioni nella media') + (x.ahead >= 3 ? ' (tendenza)' : '');
+
+// Nome cliccabile: apre la scheda sul giorno indicato, sopra i consigli. Chiudendola si torna lì.
+function resortLink(x, prefix = '') {
+  const r = store.list().find((y) => y.id === x.id);
+  return el('button', { type: 'button', className: 'link', onclick: () => openDetail(r, 'top', x.day) }, `${prefix}${r.name}`);
+}
 
 function openAdviser() {
   const resorts = loaded();
@@ -216,13 +228,13 @@ function openAdviser() {
       if (result.hasChildNodes()) answer();
     }));
   }
-  function dayRanking(ranked, chosen, nameOf) {
+  function dayRanking(ranked, chosen) {
     const missing = chosen.filter((r) => !ranked.some((x) => x.id === r.id));
     return [
       el('h3', {}, `Classifica per ${when(ranked[0].day, ranked[0].ahead)}`),
       el('ol', { className: 'list' }, ranked.map((x, i) => {
         const d = summarizeDay(state.forecasts[x.id].top.hours, x.day);
-        return el('li', {}, el('b', {}, `${i + 1}. ${nameOf(x.id)}`), `: ${verdict(x.score)}`,
+        return el('li', {}, resortLink(x, `${i + 1}. `), `: ${verdict(x.score)}`,
           el('p', { className: 'soft' }, reasonsOf(x)),
           el('p', { className: 'soft' }, `${num(d.tmin)}° / ${num(d.tmax)}° · sole ${num(d.sun, ' h')} · neve ${cm(d.snow.median)} · raffiche ${num(x.gust, ' km/h')} tra le 9 e le 16`));
       })),
@@ -238,7 +250,6 @@ function openAdviser() {
   }
   function answer() {
     const chosen = resorts.filter((r) => boxes.some((b) => b.checked && b.value === r.id));
-    const nameOf = (id) => chosen.find((r) => r.id === id).name;
     const ranked = rankOf(chosen).filter((x) => wanted === null || x.ahead === wanted);
     if (!ranked.length) { result.replaceChildren(el('p', {}, 'Dati insufficienti: premi “Aggiorna” e riprova.')); return; }
     const top = ranked[0];
@@ -247,17 +258,17 @@ function openAdviser() {
     const days = [...new Set(ranked.map((x) => x.day))].sort((a, b) => a - b);
     result.replaceChildren(
       el('div', { className: 'winner' }, good ? 'La scelta migliore' : wanted === null ? 'Nessun giorno davvero buono. Il meno peggio è' : 'Giornata poco adatta ovunque. Il meno peggio è',
-        el('strong', {}, `${nameOf(top.id)}, ${when(top.day, top.ahead)}`), `Giudizio: ${verdict(top.score)}, ${reasonsOf(top)}.`),
-      ...(wanted !== null ? dayRanking(ranked, chosen, nameOf) : [el('h3', {}, 'I giorni consigliati per comprensorio'),
+        el('strong', {}, resortLink(top), `, ${when(top.day, top.ahead)}`), `Giudizio: ${verdict(top.score)}, ${reasonsOf(top)}.`),
+      ...(wanted !== null ? dayRanking(ranked, chosen) : [el('h3', {}, 'I giorni consigliati per comprensorio'),
       el('ul', { className: 'list' }, places.map((id) => {
         const mine = ranked.filter((x) => x.id === id);
         const fine = mine.filter((x) => x.score >= 40).slice(0, 3);
-        return el('li', {}, el('b', {}, nameOf(id)), (fine.length ? fine : mine.slice(0, 1)).map((x) => el('p', { className: 'soft' }, `${when(x.day, x.ahead)}: ${verdict(x.score)}, ${reasonsOf(x)}`)));
+        return el('li', {}, resortLink(mine[0]), (fine.length ? fine : mine.slice(0, 1)).map((x) => el('p', { className: 'soft' }, `${when(x.day, x.ahead)}: ${verdict(x.score)}, ${reasonsOf(x)}`)));
       })),
       el('h3', {}, 'Il posto migliore giorno per giorno'),
       el('ul', { className: 'list' }, days.map((d) => {
         const x = ranked.find((y) => y.day === d);
-        return el('li', {}, el('b', {}, when(d, x.ahead)), el('p', {}, nameOf(x.id)), el('p', { className: 'soft' }, `${verdict(x.score)}, ${reasonsOf(x)}`));
+        return el('li', {}, el('b', {}, when(d, x.ahead)), el('p', {}, resortLink(x)), el('p', { className: 'soft' }, `${verdict(x.score)}, ${reasonsOf(x)}`));
       }))]),
       el('p', { className: 'soft', style: 'margin-top:12px' }, 'Valuta meteo e neve fresca in quota, tra le 9 e le 16. Non tiene conto di piste e impianti aperti, affollamento o rischio valanghe.'));
     result.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });

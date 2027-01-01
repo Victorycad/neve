@@ -80,6 +80,13 @@ test('punteggio: raffiche, freddo e pioggia abbassano, neve fresca alza', () => 
   assert.equal(s({ wind_gusts_10m: 50, apparent_temperature: -20 }), base);
 });
 
+test('sole con cielo coperto: vale meno e si chiama velato', () => {
+  const s = (cloud) => scoreDay(mergeHours(raw(24, weather(24, { cloud_cover: cloud }))).hours, 0);
+  assert.ok(s(100).score < s(10).score);
+  assert.ok(s(100).reasons.includes('sole velato') && !s(100).reasons.includes('tanto sole'));
+  assert.ok(s(10).reasons.includes('tanto sole'));
+});
+
 test('le raffiche del consiglio riguardano solo le ore di sci', () => {
   const gusts = Array.from({ length: 24 }, (_, i) => (i < 9 ? 90 : 20));
   const s = scoreDay(mergeHours(raw(24, weather(24, { wind_gusts_10m: gusts }))).hours, 0);
