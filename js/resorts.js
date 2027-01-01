@@ -53,6 +53,25 @@ const zoneAvalanche = Object.fromEntries(ZONES.map((z) => [z.id, z.avalanche]));
 
 export const CATALOG = [...BASE_RESORTS, ...CATALOG_DATA.map((r) => ({ avalanche: zoneAvalanche[r.zone], ...r }))]
   .sort((a, b) => a.name.localeCompare(b.name, 'it'));
+
+// Skipass Dolomiti Superski, stagione 2026/27. Elenchi curati a mano: fonti nel documento di progetto.
+// partner: comprensori dove lo stagionale Dolomiti Superski dà 5 giornate (Skirama, Brentonico, Passo Brocon).
+export const PASSES = [
+  { id: 'superski', name: 'Dolomiti Superski', label: 'Dolomiti Superski', about: 'Lo skipass Dolomiti Superski vale qui.', ids: [
+    'lusia', 'san-pellegrino', 'obereggen', 'cermis', 'tre-cime', 'plan-de-corones', 'alta-badia', 'arabba', 'auronzo-di-cadore',
+    'canazei-belvedere-e-col-rodella', 'buffaure-ciampac', 'carezza', 'cortina-tofane', 'cortina-faloria-e-cristallo', 'cortina-lagazuoi-e-5-torri',
+    'civetta-alleghe-zoldo-selva', 'predazzo-pampeago-latemar', 'marmolada', 'misurina', 'passo-rolle', 'san-martino-di-castrozza',
+    'san-vito-di-cadore', 'alpe-di-siusi', 'padola-val-comelico', 'val-gardena', 'vigo-di-fassa-ciampedie', 'plose-bressanone', 'passo-oclini',
+    'passo-lavaze', 'gitschberg-jochtal-rio-pusteria', 'val-casies',
+  ] },
+  { id: 'partner', name: 'Convenzionati Superski', label: 'Convenzione Superski', about: 'Non fa parte di Dolomiti Superski, ma lo stagionale Dolomiti Superski comprende 5 giornate nei comprensori convenzionati. Superski Family è escluso.', ids: [
+    'campiglio', 'pinzolo', 'folgarida-marilleva', 'pejo-3000', 'ponte-di-legno-tonale', 'paganella-andalo-fai', 'monte-bondone', 'folgaria',
+    'lavarone', 'brentonico-polsa-e-san-valentino', 'passo-brocon-lagorai',
+  ] },
+];
+const passById = new Map(PASSES.flatMap((p) => p.ids.map((id) => [id, p])));
+export const passOf = (id) => passById.get(id);
+
 // Dove non si arriva in auto fino agli impianti.
 const ACCESS = {
   zermatt: { note: 'Zermatt è chiusa alle auto: si parcheggia a Täsch e si prosegue in treno navetta.', parking: [{ lifts: ['Treno navetta Täsch – Zermatt'], name: 'Matterhorn Terminal Täsch', lat: 46.06894, lon: 7.77531, fee: true }] },

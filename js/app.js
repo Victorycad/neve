@@ -1,5 +1,5 @@
 import { MODELS, windowTotal, reliability, summarizeDay, scoreDay, bestDay, rankPlaces, verdict, today, windLevel } from './calc.js';
-import { AVALANCHE_DEFAULT, CATALOG, ZONES, accessOf, fromCatalog } from './resorts.js';
+import { AVALANCHE_DEFAULT, CATALOG, PASSES, ZONES, accessOf, fromCatalog, passOf } from './resorts.js';
 import { createStore } from './store.js';
 import { createSync, parseCode, showCode } from './sync.js';
 import { loadForecasts, loadSnowDepth, missingModels, searchPlaces } from './data.js';
@@ -85,6 +85,12 @@ function depthText(r) {
   return `Neve al suolo: ${d.cm} cm (${where}; ${date})`;
 }
 
+// Etichetta dello skipass: inclusi in Dolomiti Superski o convenzionati. Niente per gli altri.
+function passMark(r) {
+  const p = passOf(r.id);
+  return p && el('span', { className: `pass ${p.id}`, title: p.about }, p.label);
+}
+
 const windLegend = () => el('p', { className: 'soft legend' }, 'Impianti e raffiche: ', windMark('ok', 'sotto 40 ok'), ' · ', windMark('warn', '40–59 qualche chiusura'), ' · ', windMark('stop', 'da 60 a rischio'));
 
 function card(r) {
@@ -98,7 +104,7 @@ function card(r) {
   const best = bestDay(f.hours, days, nowSec());
   const s48 = snowIn(f, 48);
   return el('article', { className: 'card' },
-    el('div', {}, el('h2', {}, r.name), el('p', { className: 'soft' }, `In quota: ${spot(r.top)}`)),
+    el('div', {}, el('h2', {}, r.name), el('p', { className: 'soft' }, `In quota: ${spot(r.top)}`), passMark(r)),
     t && el('div', { className: 'now' }, skyIcon(t.code), el('div', {},
       el('strong', {}, `${num(t.tmin)}° / ${num(t.tmax)}°`), ` oggi, ${sky(t.code)[1]}`,
       el('p', { className: 'soft' }, `Percepita fino a ${num(t.feels, '°')} · raffiche `, gustMark(t.gust), ' tra le 9 e le 16'),
@@ -218,6 +224,7 @@ function openDetail(r, level = 'top', day = null) {
   const s48 = snowIn(f, 48);
   const d = summarizeDay(f.hours, day);
   open($('detail'), r.name,
+    passOf(r.id) && el('p', { className: 'soft' }, passMark(r), ` ${passOf(r.id).about}`),
     segment([['base', `In basso: ${spot(r.base)}`], ['top', `In alto: ${spot(r.top)}`]], level, (v) => openDetail(r, v, day)),
     segment(days.map((d, i) => [d, `${i === 0 ? 'oggi' : dayName(d, 'long')} ${dayDate(d).getUTCDate()}`]), day, (v) => openDetail(r, level, v)),
     el('p', { className: 'soft' }, `${fullDay(day)} · alba ${clock(f.sunrise[index], f.offset)} · tramonto ${clock(f.sunset[index], f.offset)}`),
@@ -283,12 +290,12 @@ function openAdviser() {
   const checks = el('div', { className: 'checks' });
   const dateBox = el('div');
   const where = el('select', { onchange: () => { scope = where.value; drawPlaces(); } },
-    loaded().length > 0 && el('option', { value: 'fav' }, 'I miei preferiti'), ZONES.map((z) => el('option', { value: z.id }, z.name)));
+    loaded().length > 0 && el('option', { value: 'fav' }, 'I miei preferiti'), PASSES.map((p) => el('option', { value: p.id }, p.name)), ZONES.map((z) => el('option', { value: z.id }, z.name)));
 
   function drawPlaces() {
-    resorts = scope === 'fav' ? loaded() : CATALOG.filter((r) => r.zone === scope);
+    resorts = scope === 'fav' ? loaded() : CATALOG.filter((r) => r.zone === scope || passOf(r.id)?.id === scope);
     boxes = resorts.map((r) => el('input', { type: 'checkbox', value: r.id, checked: scope !== 'fav', onchange: sync }));
-    checks.replaceChildren(el('label', {}, all, el('b', {}, 'Seleziona tutti')), ...resorts.map((r, i) => el('label', {}, boxes[i], r.name)));
+    checks.replaceChildren(el('label', {}, all, el('b', {}, 'Seleziona tutti')), ...resorts.map((r, i) => el('label', {}, boxes[i], el('span', {}, r.name, ' ', passMark(r)))));
     sync();
   }
   function drawDates() {
@@ -380,6 +387,9 @@ function openCatalog() {
   const body = el('div');
   const search = el('input', { type: 'search', placeholder: 'Es. Livigno', autocomplete: 'off', oninput: draw });
   const opened = new Set();
+  let pass = null; // null = tutti, altrimenti lo skipass scelto
+  const filter = el('div');
+  const drawFilter = () => filter.replaceChildren(segment([[null, 'Tutti'], ...PASSES.map((p) => [p.id, p.name])], pass, (v) => { pass = v; drawFilter(); draw(); }));
   function row(r) {
     const star = el('button', { type: 'button', className: 'star', onclick: () => {
       if (store.has(r.id)) store.remove(r.id); else store.add(r);
@@ -389,15 +399,16 @@ function openCatalog() {
     } });
     const paint = () => { const on = store.has(r.id); star.textContent = on ? '★' : '☆'; star.setAttribute('aria-pressed', on); star.setAttribute('aria-label', `${r.name}: preferito`); };
     paint();
-    return el('li', { className: 'pick' }, star, el('div', {}, resortLink({ id: r.id, day: null }), el('p', { className: 'soft' }, `${r.base.alt}–${r.top.alt} m${r.km ? ` · ${r.km} km di piste` : ''}`)));
+    return el('li', { className: 'pick' }, star, el('div', {}, resortLink({ id: r.id, day: null }), el('p', { className: 'soft' }, `${r.base.alt}–${r.top.alt} m${r.km ? ` · ${r.km} km di piste` : ''}`), passMark(r)));
   }
   let updaters = [];
   function draw() {
     const q = plain(search.value.trim());
     updaters = [];
-    if (q) {
-      const found = CATALOG.filter((r) => plain(`${r.name} ${r.base.name} ${r.top.name}`).includes(q));
-      body.replaceChildren(found.length ? el('ul', { className: 'list' }, found.map(row)) : el('p', {}, 'Nessun comprensorio con questo nome.'));
+    if (q || pass) {
+      const found = CATALOG.filter((r) => (!pass || passOf(r.id)?.id === pass) && plain(`${r.name} ${r.base.name} ${r.top.name}`).includes(q));
+      body.replaceChildren(...[pass && el('p', { className: 'soft' }, `${found.length} ${found.length === 1 ? 'comprensorio' : 'comprensori'}. ${PASSES.find((p) => p.id === pass).about}`),
+        found.length ? el('ul', { className: 'list' }, found.map(row)) : el('p', {}, pass ? 'Nessun comprensorio con questo nome: prova con “Tutti”.' : 'Nessun comprensorio con questo nome.')].filter(Boolean));
       return;
     }
     body.replaceChildren(...ZONES.map((z) => {
@@ -415,9 +426,10 @@ function openCatalog() {
   }
   const dialog = $('catalog');
   open(dialog, 'Catalogo dei comprensori', el('p', { className: 'soft' }, 'Tocca la stella per aggiungere o togliere un preferito, il nome per vedere le previsioni. Il catalogo non dice se gli impianti sono aperti.'),
-    el('label', { className: 'field' }, 'Cerca', search), body,
+    el('label', { className: 'field' }, 'Cerca', search), filter, body,
     el('p', { style: 'margin-top:16px' }, el('button', { type: 'button', onclick: openAdder }, 'Non lo trovi? Aggiungilo a mano')));
   dialog.onclose = () => { dialog.onclose = null; render(); if (touched) favoritesChanged(); };
+  drawFilter();
   draw();
 }
 

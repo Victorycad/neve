@@ -9,6 +9,7 @@ Aggiornato: 1 gennaio 2027. Pagina online: https://victorycad.github.io/neve/
 - "Dove e quando sciare?" tra i preferiti o in una zona intera, per un giorno preciso o per la settimana.
 - Giudizio sul vento: raffiche massime tra le 9 e le 16 colorate in verde (sotto 40 km/h), arancione (40–59) e rosso (da 60), in schede, ora per ora e consigli. Con il rosso il giorno è sempre "sconsigliato". Fonti e limiti nel documento di progetto.
 - "Sconsigliato" solo per un ostacolo vero, scritto accanto; le giornate grigie ma sciabili sono "così così", con i motivi (poco sole, niente neve fresca).
+- Skipass Dolomiti Superski: etichetta su schede, catalogo e dettaglio (31 comprensori inclusi, 11 convenzionati con 5 giornate per chi ha lo stagionale). Filtro nel catalogo e voci "Dolomiti Superski" e "Convenzionati Superski" in "Dove?". Elenchi in `js/resorts.js` (`PASSES`).
 - "Guidami": parcheggi vicini alla partenza degli impianti, con indicazioni in Google Maps, Waze o Mappe di Apple (km e tempo li mostra la mappa).
 - Sincronizzazione con codice personale: programma `neve` su Cloudflare Workers e database D1 `neve` (UE), piano gratuito. Codice in `server/`, indirizzo in `js/sync.js`. Il codice personale non va mai scritto in questi file, che sono pubblici. Il tasto mostra "Sincronizzato ✓" quando il dispositivo è collegato e "Sincronizza" quando non lo è o lo scambio non riesce.
 - Neve misurata al suolo per Trentino e Alto Adige. Uso senza rete. Firma in alto a sinistra.
@@ -27,6 +28,7 @@ Aggiornato: 1 gennaio 2027. Pagina online: https://victorycad.github.io/neve/
 
 ## Problemi aperti
 
+- Gli elenchi Dolomiti Superski valgono per il 2026/27 e vanno ricontrollati ogni stagione. Il sito ufficiale blocca la lettura automatica: Padola, San Vito di Cadore, Passo Lavazè, Passo Oclini e Val Casies sono confermati da fonti turistiche o mappe 2025/26, non da una pagina ufficiale di quest'anno.
 - Il catalogo non sa se un comprensorio o un impianto è aperto quest'anno.
 - Parcheggi da OpenStreetMap: tariffe e posti spesso mancano; 11 comprensori non hanno parcheggi noti e portano alla partenza più bassa degli impianti.
 - Le soglie del vento sono indicative: ogni impianto ha il suo regolamento, e contano anche direzione ed esposizione. Le fonti non dicono se parlano di vento medio o raffiche.

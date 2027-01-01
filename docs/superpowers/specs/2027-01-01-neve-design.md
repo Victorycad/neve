@@ -96,3 +96,10 @@ Piste e impianti aperti, webcam, notifiche, account, valutazione del rischio val
 - "Guidami" elenca i parcheggi entro 350 m dalla partenza degli impianti e apre la mappa. Chilometri e tempo li calcola la mappa, perché conosce posizione e traffico: la pagina non chiede la posizione.
 - Approcci scartati: caricare il meteo di tutta Italia a ogni apertura (lento, oltre i limiti gratuiti); calcolare km e tempi dentro la pagina (servirebbe un servizio a pagamento o senza traffico, e la posizione dell'utente).
 - Dati: OpenStreetMap tramite OpenSkiMap e Overpass, licenza ODbL, citati nella pagina.
+
+## Aggiunta: skipass Dolomiti Superski (chiesta il 1 gennaio 2027)
+
+- Ogni comprensorio può avere un'etichetta: "Dolomiti Superski" (lo skipass vale) o "Convenzione Superski" (fuori dall'area, ma lo stagionale comprende 5 giornate nei comprensori convenzionati; Superski Family escluso). Gli altri non hanno etichetta.
+- Si filtra nel catalogo, anche insieme alla ricerca, e in "Dove e quando sciare?". Il filtro non segue le zone: comprende anche Gitschberg Jochtal e Val Casies, che sono in "Alto Adige".
+- Convenzionati: Brentonico, Passo Brocon e gli 8 comprensori Skirama (Campiglio, Pinzolo, Folgarida-Marilleva, Pejo, Tonale, Paganella, Bondone, Folgaria-Lavarone).
+- Fonti: pagine prezzi di dolomitisuperski.com per il 2026/27 (lette tramite motore di ricerca), [Skirama](https://www.skirama.it/en/info-where-we-are), mappe Dolomiti Superski 2025/26 e siti turistici locali per i comprensori piccoli.

@@ -2,7 +2,7 @@ import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseTrentino, parseBolzano, addSuffix, loadForecasts, missingModels } from '../js/data.js';
 import { createStore } from '../js/store.js';
-import { BASE_RESORTS, CATALOG, ZONES, accessOf } from '../js/resorts.js';
+import { BASE_RESORTS, CATALOG, PASSES, ZONES, accessOf, passOf } from '../js/resorts.js';
 
 const now = new Date(2027, 0, 1, 12).getTime();
 const realFetch = globalThis.fetch;
@@ -64,6 +64,16 @@ test('catalogo: id unici, zone note, quote e coordinate sensate', () => {
     if (r.site) assert.match(r.site, /^https?:\/\//);
   }
   for (const z of ZONES) assert.ok(CATALOG.some((r) => r.zone === z.id), z.name);
+});
+
+test('Dolomiti Superski: comprensori inclusi, convenzionati ed esclusi', () => {
+  const ids = PASSES.flatMap((p) => p.ids);
+  assert.equal(new Set(ids).size, ids.length);
+  for (const id of ids) assert.ok(CATALOG.some((r) => r.id === id), id);
+  for (const r of CATALOG.filter((x) => x.zone === 'dolomiti')) assert.equal(passOf(r.id)?.id, 'superski', r.name);
+  assert.equal(passOf('gitschberg-jochtal-rio-pusteria').id, 'superski');
+  for (const id of ['campiglio', 'passo-brocon-lagorai', 'brentonico-polsa-e-san-valentino']) assert.equal(passOf(id).id, 'partner');
+  for (const id of ['livigno', 'nevegal', 'passo-mendola', 'geo-123']) assert.equal(passOf(id), undefined);
 });
 
 test('parcheggi: ogni comprensorio ha una destinazione vicina ai suoi impianti', () => {
